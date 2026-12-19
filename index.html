@@ -1890,7 +1890,7 @@
           <div class="logo" id="brand-icon"></div>
           <div>
             <h1>Our Week</h1>
-            <p>우리 가족의 주간 일정 · Beta 1</p>
+            <p>우리 가족의 주간 일정 · Beta 1.2</p>
           </div>
         </div>
         <div class="actions">
@@ -1954,7 +1954,8 @@
       <footer class="foot">
         <div class="legend" id="legend"></div>
         <div>
-          <span id="range"></span> · 빈 칸 클릭으로 추가 · 드래그로 이동
+          <span id="range"></span> · 빈 칸 클릭으로 추가 · 드래그로 30분 단위
+          이동
         </div>
       </footer>
     </div>
@@ -2015,16 +2016,22 @@
               placeholder="예: 피아노 학원"
             />
           </div>
-          <div class="two">
-            <div class="field">
-              <label for="ev-person">대상자</label>
-              <div id="targets"></div>
-              <input type="hidden" id="ev-person" />
-            </div>
-            <div class="field">
-              <label for="ev-day">요일</label
-              ><select id="ev-day"></select>
-            </div>
+          <div class="field">
+            <span class="label">대상자</span>
+            <div id="targets"></div>
+            <input type="hidden" id="ev-person" />
+          </div>
+          <div class="field" id="single-day">
+            <label for="ev-day">요일</label
+            ><select id="ev-day"></select>
+          </div>
+          <div class="field" id="multi-day">
+            <span class="label">요일 선택</span>
+            <div id="day-options" role="group" aria-label="일정 요일"></div>
+            <small class="hint"
+              >여러 요일을 선택할 수 있어요. 저장 후에는 요일별로
+              수정합니다.</small
+            >
           </div>
           <div class="two">
             <div class="field">
@@ -2317,6 +2324,42 @@
     <div id="toast" class="toast" role="status" hidden></div>
     <style>
       #filters,
+      #day-options {
+        display: flex;
+        gap: 5px;
+        margin: 4px 0 6px;
+      }
+      #day-options button {
+        flex: 1;
+        min-width: 0;
+        padding: 8px 0;
+        border-radius: 9px;
+        justify-content: center;
+      }
+      #day-options button[aria-pressed="true"] {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accentText);
+      }
+      .snap-guide {
+        position: absolute;
+        left: 0;
+        right: 0;
+        border-top: 2px solid var(--accent);
+        z-index: 10;
+        pointer-events: none;
+      }
+      .snap-guide span {
+        position: absolute;
+        left: 0;
+        top: -2px;
+        font-size: 12px;
+        font-weight: 700;
+        background: var(--accent);
+        color: var(--accentText);
+        padding: 2px 6px;
+        border-radius: 0 0 6px 0;
+      }
       #targets,
       .choices {
         display: flex;
@@ -2448,7 +2491,7 @@
         <p id="importMsg"></p>
       </div>
     </dialog>
-    <script src="app.js"></script>
+    <script src="app.js?v=4.0.0-beta1.2"></script>
     <style>
       @media (min-width: 701px) {
         .calendar.desktop-list .week {

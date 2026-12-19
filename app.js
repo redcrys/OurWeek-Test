@@ -746,7 +746,9 @@ $("importFile").onchange = async (e) => {
       throw Error("백업 형식, 대상자 또는 시간을 확인하세요.");
     };
     (!["ourweek/1", "ourweek/2"].includes(d.format) ||
-      !Array.isArray(d.pages) || !Array.isArray(d.events) || !d.pages.length ||
+      !Array.isArray(d.pages) ||
+      !Array.isArray(d.events) ||
+      !d.pages.length ||
       (old && d.count !== d.events.length)) &&
       bad();
     const people = new Map(),
@@ -768,12 +770,24 @@ $("importFile").onchange = async (e) => {
     if (!old) {
       if (!Array.isArray(d.members) || !d.members.length) bad();
       for (const m of d.members) {
-        if (typeof m.id !== "string" || !m.id || m.id.includes(",") || m.id==="*" || people.has(m.id)) bad();
+        if (
+          typeof m.id !== "string" ||
+          !m.id ||
+          m.id.includes(",") ||
+          m.id === "*" ||
+          people.has(m.id)
+        )
+          bad();
         member(m.id, m.name);
       }
     }
     for (const p of d.pages) {
-      (typeof p.name==="string" && p.name.trim() && typeof p.id==="string" && p.id && !pageIds.has(p.id)) || bad();
+      (typeof p.name === "string" &&
+        p.name.trim() &&
+        typeof p.id === "string" &&
+        p.id &&
+        !pageIds.has(p.id)) ||
+        bad();
       const id = uid();
       pageIds.set(p.id, id);
       let name = p.name + " 사본",
@@ -789,9 +803,24 @@ $("importFile").onchange = async (e) => {
       end = END;
     const days = new Set(DAYS);
     const rows = d.events.map((x) => {
-      const validTime = value => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d(?::00(?:\.0+)?)?$/.test(value);
-      if (!validTime(x.start_time) || !(validTime(x.end_time) || x.end_time==="24:00") || typeof x.person_name!=="string") bad();
-      for (const k of ["memo","pickup","location","font_family","font_weight","color"]) if (x[k]!=null && typeof x[k]!=="string") bad();
+      const validTime = (value) =>
+        typeof value === "string" &&
+        /^(?:[01]\d|2[0-3]):[0-5]\d(?::00(?:\.0+)?)?$/.test(value);
+      if (
+        !validTime(x.start_time) ||
+        !(validTime(x.end_time) || x.end_time === "24:00") ||
+        typeof x.person_name !== "string"
+      )
+        bad();
+      for (const k of [
+        "memo",
+        "pickup",
+        "location",
+        "font_family",
+        "font_weight",
+        "color",
+      ])
+        if (x[k] != null && typeof x[k] !== "string") bad();
       const s = mins(x.start_time),
         t = mins(x.end_time);
       (s >= 0 &&
@@ -1213,6 +1242,20 @@ function fitHeight() {
   $("fit-btn").setAttribute("aria-pressed", String(device.fit));
 }
 
+let draggingEvent = null;
+const guide = document.createElement("div");
+guide.className = "snap-guide";
+guide.append(document.createElement("span"));
+function dropTime(x, col) {
+  const { duration, offset } = draggingEvent;
+  const raw =
+    START +
+    ((x.clientY - col.getBoundingClientRect().top - offset) * 60) / hour;
+  return Math.max(
+    START,
+    Math.min(Math.round(raw / 30) * 30, Math.floor((END - duration) / 30) * 30),
+  );
+}
 function cardEvent(e, lane, count) {
   let start = Math.max(START, mins(e.start_time)),
     end = Math.min(END, mins(e.end_time));
@@ -1306,11 +1349,18 @@ function cardEvent(e, lane, count) {
   el.draggable = writable() && ready && !legacy && !screen;
   el.ondragstart = (x) => {
     if (!writable() || busy) return x.preventDefault();
+    draggingEvent = {
+      id: String(e.id),
+      duration: mins(e.end_time) - mins(e.start_time),
+      offset: x.clientY - el.getBoundingClientRect().top,
+    };
     x.dataTransfer.setData("application/x-ourweek", String(e.id));
     x.dataTransfer.effectAllowed = "move";
     document.body.classList.add("dragging");
   };
   el.ondragend = () => {
+    guide.remove();
+    draggingEvent = null;
     document.body.classList.remove("dragging");
     document
       .querySelectorAll(".drop-target")
@@ -1375,16 +1425,33 @@ function renderGrid() {
         openEvent(null, day, slot(x));
     };
     col.ondragover = (x) => {
-      if (!writable() || !ready || legacy) return;
+      if (!draggingEvent || !writable() || !ready || busy || screen) return;
       x.preventDefault();
+      const start = dropTime(x, col);
+      guide.style.top = ((start - START) * hour) / 60 + "px";
+      guide.firstChild.textContent = time(start);
+      if (guide.parentNode !== col) col.append(guide);
       col.classList.add("drop-target");
     };
-    col.ondragleave = () => col.classList.remove("drop-target");
+    col.ondragleave = (x) => {
+      if (col.contains(x.relatedTarget)) return;
+      if (guide.parentNode === col) guide.remove();
+      col.classList.remove("drop-target");
+    };
     col.ondrop = (x) => {
       x.preventDefault();
       col.classList.remove("drop-target");
       document.body.classList.remove("dragging");
-      moveEvent(x.dataTransfer.getData("application/x-ourweek"), day, slot(x));
+      guide.remove();
+      if (
+        !draggingEvent ||
+        draggingEvent.id !== x.dataTransfer.getData("application/x-ourweek")
+      )
+        return;
+      const start = dropTime(x, col),
+        id = draggingEvent.id;
+      draggingEvent = null;
+      moveEvent(id, day, start);
     };
     for (const { e: e, lane: lane, count: count } of layout(
       es.filter((e) => e.day_of_week === day),
@@ -1515,6 +1582,41 @@ function duration() {
       : "종료 시간은 시작 시간보다 늦어야 합니다.";
 }
 
+function chosenDays() {
+  return [...$("day-options").querySelectorAll('[aria-pressed="true"]')].map(
+    (b) => b.value,
+  );
+}
+function setEventDays(event, day) {
+  $("single-day").hidden = !event;
+  $("multi-day").hidden = !!event;
+  $("day-options").replaceChildren();
+  const update = () => {
+    const n = chosenDays().length;
+    $("save-event").textContent = n > 1 ? n + "개 일정 저장" : "저장";
+    $("save-event").disabled = !event && !n;
+  };
+  if (!event)
+    for (const d of DAYS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn";
+      button.value = d;
+      button.textContent = d;
+      button.setAttribute("aria-label", d + "요일");
+      button.setAttribute("aria-pressed", String(d === day));
+      button.onclick = () => {
+        button.setAttribute(
+          "aria-pressed",
+          String(button.getAttribute("aria-pressed") !== "true"),
+        );
+        update();
+      };
+      $("day-options").append(button);
+    }
+  update();
+}
+
 function openEvent(e = null, day = mobileDay, start = START) {
   if (!e && (!writable() || !ready || legacy || busy)) return;
   $("event-form")
@@ -1529,6 +1631,7 @@ function openEvent(e = null, day = mobileDay, start = START) {
     : "일정 상세";
   $("ev-title").value = e?.title || "";
   choose(e);
+  setEventDays(e, day);
   $("ev-day").value = e?.day_of_week || day;
   fillTime("start", e ? mins(e.start_time) : start);
   fillTime("end", e ? mins(e.end_time) : Math.min(END, start + 60));
@@ -1584,24 +1687,22 @@ $("event-form").onsubmit = (x) => {
   if (!p.person_name || !p.title || s < START || e > END || s >= e)
     return toast("대상자, 제목, 시간을 확인하세요.");
   const id = editing;
+  const days = id === null ? chosenDays() : [p.day_of_week];
+  if (!days.length || days.some((day) => !DAYS.includes(day)))
+    return alert("요일을 선택하세요.");
   perform(
-    async () => {
-      id !== null
-        ? (events = events.map((e) =>
-            e.id === id
-              ? {
-                  ...e,
-                  ...p,
-                }
-              : e,
-          ))
-        : events.push({
-            ...p,
-            id: uid(),
-          });
+    () => {
+      if (id !== null)
+        events = events.map((e) => (e.id === id ? { ...e, ...p } : e));
+      else
+        events.push(
+          ...days.map((day) => ({ ...p, day_of_week: day, id: uid() })),
+        );
     },
     $("event-dialog"),
-    "일정을 저장했습니다.",
+    days.length > 1
+      ? days.join("·") + " 일정을 저장했습니다."
+      : "일정을 저장했습니다.",
   );
 };
 
@@ -1628,7 +1729,12 @@ function moveEvent(id, day, start) {
   if (!writable() || !e || screen) return;
   const dur = mins(e.end_time) - mins(e.start_time);
   if (dur <= 0 || dur > END - START) return;
-  start = Math.min(start, Math.floor((END - dur) / step) * step);
+  if (
+    start % 30 ||
+    start + dur > END ||
+    (day === e.day_of_week && start === mins(e.start_time))
+  )
+    return;
   if (start < START) return;
   const old = {
       ...e,
@@ -1955,7 +2061,7 @@ $("view-btn").onclick = () => {
 function screenUI() {
   document.querySelector(".brand p").textContent =
     (screen && pages.find((p) => p.id === active)?.name) ||
-    "우리 가족의 주간 일정 · Beta 1";
+    "우리 가족의 주간 일정 · Beta 1.2";
   document.body.classList.toggle("screen-mode", screen);
   $("fullscreen-btn").innerHTML = icon(screen ? "exit" : "full");
   $("fullscreen-btn").title = screen ? "전체 화면 종료" : "전체 화면";
