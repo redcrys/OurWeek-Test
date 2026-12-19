@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><meta name="robots" content="noindex" /><title>
+    Our Week · 설치 도우미
+  </title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font:
+        16px/1.65 system-ui,
+        sans-serif;
+      color: #193a38;
+      background: #f1f5f4;
+      margin: auto;
+      padding: 5vh 18px;
+      max-width: 750px;
+      word-break: keep-all;
+    }
+    h1 {
+      line-height: 1.2;
+      margin: 14px 0 20px;
+      letter-spacing: -1.4px;
+    }
+    h2 {
+      font-size: 19px;
+      margin: 0;
+    }
+    section {
+      background: white;
+      border: 1px solid #dde6e3;
+      border-radius: 20px;
+      margin: 16px 0;
+      padding: 24px;
+    }
+    p {
+      color: #496464;
+      margin: 10px 0;
+    }
+    b,
+    a {
+      color: #096e5a;
+    }
+    button,
+    input,
+    .button {
+      font: inherit;
+      padding: 10px 16px;
+      border: 1px solid #cadad5;
+      background: white;
+      border-radius: 12px;
+      color: inherit;
+      margin: 5px 0;
+    }
+    button,
+    .button {
+      display: inline-block;
+      cursor: pointer;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    button:first-of-type,
+    .button {
+      color: white;
+      background: #146e5b;
+      border-color: #146e5b;
+    }
+    input,
+    textarea {
+      width: 100%;
+      margin-bottom: 12px;
+    }
+    small {
+      font-weight: bold;
+      color: #146e5b;
+      letter-spacing: 2px;
+    }
+    output {
+      display: block;
+    }
+    textarea {
+      height: 96px;
+    }
+  </style>
+  <small>OUR WEEK　/　4.0.0 BETA 1</small>
+  <h1>우리 가족 시간표 시작하기</h1>
+  <p>가족 중 한 사람만 설치하면 됩니다. 이후에는 홈페이지 주소를 공유하세요.</p>
+  <a class="button" href="./?demo=1">샘플 시간표 체험하기 →</a>
+  <section>
+    <h2>01　내 GitHub에 복사</h2>
+    <p>
+      ZIP 설치 시 GitHub에서 <b>OurWeek-Test</b>라는 새 저장소를 만드세요. 압축을 풀어 index.html과 나머지 파일을 저장소 최상위에 올리세요. 다른 사람의 배포 저장소에서 시작할 때는 Fork도 가능합니다.</p><p>내 테스트 저장소의 Settings
+      → Pages에서 Deploy from a branch를 선택하고 기본 브랜치의 / (root)를
+      저장하세요. 이미 내 Pages 주소에서 보고 있다면 02부터 진행하세요.
+    </p>
+  </section>
+  <section>
+    <h2>02　새 데이터베이스 만들기</h2>
+    <p>
+      <a href="https://supabase.com/dashboard" target="_blank" rel="noopener"
+        >Supabase 열기 ↗</a
+      >에서 새 프로젝트를 만든 뒤 SQL Editor에 아래 내용을 붙여넣고 Run을
+      누르세요. 결과에 표시되는 <b>최초 설정키</b>를 따로 보관하세요. 기존
+      개인용 프로젝트에는 실행하지 마세요.
+    </p>
+    <button id="copy">설치 SQL 복사</button> <a href="install.sql">원문 보기</a
+    ><output id="message"></output>
+  </section>
+  <section>
+    <h2>03　연결 확인과 설정 파일 만들기</h2>
+    <p>
+      Supabase의 Connect 또는 Settings → API Keys에서 아래 두 값을 복사하세요.
+      공개 가능한 Publishable Key만 사용하세요. 관리자 비밀번호나 Secret Key는
+      입력하지 마세요.
+    </p>
+    <form>
+      <label
+        >Project URL<input
+          id="url"
+          required
+          type="url"
+          placeholder="https://….supabase.co"
+      /></label>
+      <label
+        >Publishable Key<input
+          id="key"
+          required
+          autocomplete="off"
+          placeholder="sb_publishable_…"
+      /></label>
+      <button>연결 테스트</button>
+      <button type="button" id="save" disabled>config.js 다운로드</button>
+      <output id="result" role="status"></output>
+    </form>
+  </section>
+  <section>
+    <h2>04　파일 하나 올리고 시작</h2>
+    <p>
+      내 GitHub 저장소 첫 화면에서 <b>Add file → Upload files</b>로 config.js를
+      올리고 Commit changes를 누르세요. 배포가 끝나면 내 Pages 주소에서 최초
+      설정키와 관리자 비밀번호를 입력하세요.
+    </p>
+    <p>일정과 메모는 공개됩니다. 설치키와 비밀번호는 GitHub에 올리지 마세요.</p>
+    <a href="./">이 사이트의 시간표 열기 →</a>
+  </section>
+  <script>
+    const get = (id) => document.getElementById(id);
+    get("copy").onclick = async () => {
+      try {
+        const res = await fetch("install.sql");
+        if (!res.ok) throw Error();
+        await navigator.clipboard.writeText(await res.text());
+        get("message").textContent = "복사했습니다. SQL Editor에 붙여넣으세요.";
+      } catch {
+        get("message").textContent = "원문 보기에서 전체 내용을 복사해 주세요.";
+      }
+    };
+    let settings;
+    document.querySelector("form").oninput = () =>
+      (get("save").disabled = true);
+    document.querySelector("form").onsubmit = async (e) => {
+      e.preventDefault();
+      const url = get("url").value.trim().replace(/\/$/, ""),
+        key = get("key").value.trim();
+      get("save").disabled = true;
+      const note = get("result");
+      if (
+        !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url) ||
+        !/^sb_publishable_[\w-]{16,}$/.test(key)
+      ) {
+        note.textContent = "프로젝트 URL과 공개용 키 형식을 확인하세요.";
+        return;
+      }
+      note.textContent = "연결 확인 중…";
+      try {
+        const res = await fetch(url + "/rest/v1/ow_board?select=rev&id=eq.1", {
+          headers: { apikey: key },
+          redirect: "error",
+        });
+        if (!res.ok || !Number.isInteger((await res.json())[0]?.rev))
+          throw Error();
+        if (
+          key !== get("key").value.trim() ||
+          url !== get("url").value.trim().replace(/\/$/, "")
+        )
+          return;
+        settings = { url, key };
+        get("save").disabled = false;
+        note.textContent = "프로젝트 " + new URL(url).hostname + " 연결 성공. 새 테스트 프로젝트인지 확인한 후 설정 파일을 받으세요.";
+      } catch {
+        note.textContent =
+          "공개키, 프로젝트 상태와 설치 SQL 실행 여부를 확인하세요.";
+      }
+    };
+    get("save").onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(
+        new Blob(["window.OURWEEK = " + JSON.stringify(settings) + ";"]),
+      );
+      a.download = "config.js";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
+  </script>
+</html>
