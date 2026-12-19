@@ -491,9 +491,7 @@ async function perform(fn, dialog, message, undo) {
 }
 
 function choose(e) {
-  const selected = (
-    e?.person_name || (filter === "all" ? PEOPLE[0] : filter)
-  ).split(",");
+  const selected = e ? e.person_name.split(",") : [];
   $("targets").innerHTML = PEOPLE.map(
     (p) =>
       '<label><input type="checkbox" value="' +
@@ -511,6 +509,7 @@ function choose(e) {
       .filter((i) => i.checked)
       .map((i) => i.value)
       .join(",");
+    inputs[0]?.setCustomValidity($("ev-person").value ? "" : "대상자를 선택하세요.");
     $("ev-person").onchange();
   }
   inputs.forEach(
@@ -1508,7 +1507,7 @@ function renderSummary() {
 
 function renderMobile() {
   const m = $("mobile-list");
-  m.innerHTML = `<div class="day-picker">${DAYS.map((d) => `<button data-day="${d}" aria-pressed="${d === mobileDay}">${d}</button>`).join("")}</div><div id="list-items"></div><button class="btn" id="mobile-add" data-write>＋ ${mobileDay}요일 일정 추가</button>`;
+  m.innerHTML = `<div class="day-picker">${DAYS.map((d) => `<button data-day="${d}" aria-pressed="${d === mobileDay}">${d}</button>`).join("")}</div><div id="list-items"></div><button class="btn" id="mobile-add" data-write>＋ 새 일정 추가</button>`;
   m.querySelectorAll("[data-day]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -1531,7 +1530,7 @@ function renderMobile() {
     b.onclick = () => openEvent(e);
     list.append(b);
   }
-  $("mobile-add").onclick = () => openEvent(null, mobileDay, START);
+  $("mobile-add").onclick = () => openEvent();
   setWritable();
 }
 
@@ -1576,6 +1575,7 @@ function selectedTime(p) {
 function duration() {
   const s = selectedTime("start"),
     e = selectedTime("end");
+  $("end-h").setCustomValidity(e > s ? "" : "종료 시간을 시작 시간보다 늦게 선택하세요.");
   $("duration").textContent =
     e > s
       ? `소요 시간 ${Math.floor((e - s) / 60) ? Math.floor((e - s) / 60) + "시간 " : ""}${(e - s) % 60 ? ((e - s) % 60) + "분" : ""}`
@@ -1617,7 +1617,7 @@ function setEventDays(event, day) {
   update();
 }
 
-function openEvent(e = null, day = mobileDay, start = START) {
+function openEvent(e = null, day = "", start = Math.max(START, Math.min(14 * 60, END - 60))) {
   if (!e && (!writable() || !ready || legacy || busy)) return;
   $("event-form")
     .querySelectorAll("input,select,textarea,.swatch")
@@ -1653,6 +1653,7 @@ function openEvent(e = null, day = mobileDay, start = START) {
   duration();
   $("event-dialog").showModal();
   setWritable();
+  if (!e && !chosenDays().length) $("save-event").disabled = true;
 }
 
 function payload() {
@@ -2061,7 +2062,7 @@ $("view-btn").onclick = () => {
 function screenUI() {
   document.querySelector(".brand p").textContent =
     (screen && pages.find((p) => p.id === active)?.name) ||
-    "우리 가족의 주간 일정 · Beta 1.2";
+    "우리 가족의 주간 일정 · Beta 1.3";
   document.body.classList.toggle("screen-mode", screen);
   $("fullscreen-btn").innerHTML = icon(screen ? "exit" : "full");
   $("fullscreen-btn").title = screen ? "전체 화면 종료" : "전체 화면";
@@ -2143,17 +2144,9 @@ for (const p of ["start", "end"]) {
   $(p + "-h").onchange = () => {
     const m = Number($(p + "-m").value);
     fillMinutes(p, m);
-    p === "start" &&
-      selectedTime("start") >= selectedTime("end") &&
-      fillTime("end", Math.min(END, selectedTime("start") + step));
     duration();
   };
-  $(p + "-m").onchange = () => {
-    p === "start" &&
-      selectedTime("start") >= selectedTime("end") &&
-      fillTime("end", Math.min(END, selectedTime("start") + step));
-    duration();
-  };
+  $(p + "-m").onchange = duration;
 }
 
 document
