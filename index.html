@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ko" data-theme="modern">
+<html lang="ko" data-theme="outline" data-card="outline">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Our Week · 가족 주간 시간표</title>
+    <title>주간 스케줄 · Weekly Schedule</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -1889,8 +1889,8 @@
         <div class="brand">
           <div class="logo" id="brand-icon"></div>
           <div>
-            <h1>Our Week</h1>
-            <p>우리 가족의 주간 일정 · Beta 1.3</p>
+            <h1>주간 스케줄</h1>
+            <p>Weekly Schedule</p>
           </div>
         </div>
         <div class="actions">
@@ -1913,26 +1913,26 @@
           </button>
         </div>
       </header>
-      <nav class="pages" id="pages" aria-label="시간표 페이지"></nav>
+      <nav class="pages" id="pages" aria-label="스케줄 페이지"></nav>
       <div class="notice" id="notice" hidden></div>
       <div class="toolbar">
         <div class="segments" id="filters" aria-label="대상자 필터"></div>
         <div class="group">
-          <button class="btn" id="print-btn" title="시간표 인쇄">
+          <button class="btn" id="print-btn" title="스케줄 인쇄">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
                 d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6zM17 12h2"
               /></svg
             >A4 인쇄</button
-          ><button class="btn" id="fit-btn" title="시간표를 화면 높이에 맞추기">
+          ><button class="btn" id="fit-btn" title="스케줄을 화면 높이에 맞추기">
             화면 맞춤</button
           ><button class="btn" id="view-btn">주간 보기</button
           ><button
             class="btn iconbtn"
             id="page-menu"
             data-write
-            title="시간표 관리"
-            aria-label="시간표 관리"
+            title="스케줄 관리"
+            aria-label="스케줄 관리"
           >
             ···
           </button>
@@ -1943,7 +1943,7 @@
         class="calendar"
         id="calendar"
         tabindex="0"
-        aria-label="주간 시간표"
+        aria-label="주간 스케줄"
       >
         <div class="week">
           <div class="grid day-head" id="grid-header"></div>
@@ -2013,11 +2013,12 @@
               id="ev-title"
               required
               maxlength="120"
-              placeholder="예: 피아노 학원"
+              placeholder="예: 정기 회의"
             />
           </div>
           <div class="field">
             <span class="label">대상자</span>
+            <div class="choices" id="shortcuts"></div>
             <div id="targets"></div>
             <input type="hidden" id="ev-person" />
           </div>
@@ -2057,15 +2058,15 @@
             ><input
               id="ev-location"
               maxlength="200"
-              placeholder="학원 이름, 주소 등"
+              placeholder="회의실, 주소 등"
             />
           </div>
           <div class="field">
-            <label for="ev-pickup">픽업 시간 / 준비물</label
+            <label for="ev-pickup">준비물 · 참고 사항</label
             ><input
               id="ev-pickup"
               maxlength="200"
-              placeholder="예: 18:00 픽업, 물병"
+              placeholder="예: 발표 자료, 노트북"
             />
           </div>
           <div class="field">
@@ -2143,13 +2144,13 @@
           <button type="button" class="btn" id="security" data-write>
             비밀번호 변경</button
           ><button type="button" class="btn" id="family" data-write>
-            가족 구성원 · 요일
+            구성원 · 그룹 · 요일
           </button>
           <button type="button" class="btn" id="publish" data-write>
-            선택한 디자인을 가족 기본값으로
+            선택한 디자인을 공통 기본값으로
           </button>
           <button type="button" class="btn" id="reset">
-            가족 기본값으로 돌아가기
+            공통 기본값으로 돌아가기
           </button>
           <div>
             <button type="button" class="btn" id="backup-btn" data-write>
@@ -2190,7 +2191,7 @@
               </select></label
             ><label class="checkline"
               ><input type="checkbox" id="fit-setting" /> 화면 높이에 맞춰
-              시간표 표시</label
+              스케줄 표시</label
             ><label class="checkline"
               ><input type="checkbox" id="show-summary-setting" /> 오늘의 일정
               요약 표시</label
@@ -2203,6 +2204,21 @@
             </p>
           </div>
           <p class="hint" id="settings-hint">이 브라우저에 저장됩니다.</p>
+          <details id="about">
+            <summary>프로그램 정보 <span>v5.0.0-beta.1</span></summary>
+            <dl>
+              <dt>프로그램</dt>
+              <dd>주간 스케줄<br />Weekly Schedule</dd>
+              <dt>DB 버전</dt>
+              <dd>1</dd>
+              <dt>현재 버전</dt>
+              <dd>v5.0.0-beta.1</dd>
+              <dt>개발자</dt>
+              <dd>sy</dd>
+              <dt>열람 범위</dt>
+              <dd>인터넷 공개</dd>
+            </dl>
+          </details>
         </div>
         <div class="dialog-foot">
           <button type="button" class="btn" data-close>취소</button
@@ -2215,7 +2231,7 @@
     <dialog id="page-dialog">
       <form id="page-form">
         <div class="dialog-head">
-          <h2 id="page-heading">새 시간표</h2>
+          <h2 id="page-heading">새 스케줄</h2>
           <button
             type="button"
             class="btn iconbtn"
@@ -2226,12 +2242,13 @@
           </button>
         </div>
         <div class="dialog-body">
+          <select aria-label="페이지 순서" id="order"></select>
           <div class="field" id="page-name-field">
-            <label for="page-name">시간표 이름</label
+            <label for="page-name">스케줄 이름</label
             ><input
               id="page-name"
               maxlength="60"
-              placeholder="예: 겨울방학 시간표"
+              placeholder="예: 다음 주 일정"
             />
           </div>
           <div id="page-tools" class="group" hidden>
@@ -2239,11 +2256,11 @@
               기존 일정 불러오기
             </button>
             <button type="button" class="btn danger" id="remove-page">
-              시간표 삭제
+              스케줄 삭제
             </button>
           </div>
           <div id="copy-section" class="field">
-            <label for="copy-source">기존 시간표에서 일정 불러오기</label
+            <label for="copy-source">기존 스케줄에서 일정 불러오기</label
             ><select id="copy-source"></select>
             <div id="copy-controls" hidden>
               <label class="checkline"
@@ -2253,7 +2270,7 @@
               <div id="copy-list" class="copy-list"></div>
             </div>
             <p class="hint">
-              선택한 일정은 복사본으로 추가되며 원본 시간표는 변경되지 않습니다.
+              선택한 일정은 복사본으로 추가되며 원본 스케줄은 변경되지 않습니다.
             </p>
           </div>
         </div>
@@ -2268,7 +2285,7 @@
     <dialog id="print-dialog">
       <form id="print-form">
         <div class="dialog-head">
-          <h2>시간표 인쇄</h2>
+          <h2>스케줄 인쇄</h2>
           <button
             type="button"
             class="btn iconbtn"
@@ -2320,10 +2337,44 @@
         </div>
       </form>
     </dialog>
-    <section id="print-sheet" aria-label="인쇄용 주간 시간표"></section>
+    <section id="print-sheet" aria-label="인쇄용 주간 스케줄"></section>
     <div id="toast" class="toast" role="status" hidden></div>
     <style>
       #filters,
+      #about {
+        border-top: 1px solid var(--line);
+        margin-top: 18px;
+        padding: 16px 0 4px;
+      }
+      #about summary {
+        cursor: pointer;
+        font-weight: 700;
+        font-size: 14px;
+      }
+      #about summary span {
+        float: right;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 500;
+      }
+      #about dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 9px 14px;
+        font-size: 14px;
+        margin: 14px 0 0;
+        padding: 14px;
+        background: var(--bg);
+        border-radius: 12px;
+      }
+      #about dt {
+        color: var(--muted);
+      }
+      #about dd {
+        margin: 0;
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
       #day-options {
         display: flex;
         gap: 5px;
@@ -2409,20 +2460,34 @@
     <dialog id="house">
       <form id="houseForm">
         <div class="dialog-head">
-          <h2>가족 시간표 설정</h2>
+          <h2>공통 설정</h2>
           <button type="button" class="btn" data-close>닫기</button>
         </div>
         <div class="dialog-body">
           <p>
-            주소를 아는 누구나 일정과 장소, 픽업, 메모를 볼 수 있습니다. 민감한
-            내용은 입력하지 마세요.
+            주소를 아는 누구나 일정과 장소, 준비물, 메모를 볼 수 있습니다.
+            민감한 내용은 입력하지 마세요.
           </p>
           <label class="field"
-            >시간표 제목<input id="familyName" maxlength="36" required
+            >스케줄 제목<input id="familyName" maxlength="36" required
           /></label>
           <strong>구성원</strong>
           <div id="rows"></div>
           <button type="button" class="btn" id="plus">＋ 구성원 추가</button>
+          <p><strong>그룹</strong></p>
+          <small
+            >같은 구성원 조합에 색상과 필터를 적용합니다. 그룹 변경 후에도 기존
+            일정의 대상자는 유지됩니다.</small
+          >
+          <div id="groupRows"></div>
+          <button type="button" class="btn" id="addGroup">＋ 그룹 추가</button>
+          <p>관리자 자동 잠금</p>
+          <select id="lockMinutes" aria-label="자동 잠금">
+            <option value="5">5분</option>
+            <option value="10">10분</option>
+            <option value="30">30분</option>
+            <option value="60">1시간</option>
+          </select>
           <p>표시 요일</p>
           <div class="choices" id="days"></div>
           <p>표시 시간과 입력 간격</p>
@@ -2445,7 +2510,7 @@
           <p id="warning" role="alert"></p>
         </div>
         <div class="dialog-foot">
-          <button class="btn primary">가족 설정 저장</button>
+          <button class="btn primary">공통 설정 저장</button>
         </div>
       </form>
     </dialog>
@@ -2464,6 +2529,9 @@
               >비밀번호 확인<input type="password" id="checkPass"
             /></label>
           </div>
+          <button type="button" class="btn" id="recover">
+            관리자 비밀번호 복구
+          </button>
           <p id="err"></p>
         </div>
         <div class="dialog-foot">
@@ -2474,24 +2542,62 @@
     </dialog>
     <dialog id="vault">
       <div class="dialog-head">
-        <h2>백업과 사본 가져오기</h2>
+        <h2>백업 및 이전</h2>
         <button class="btn" data-close>닫기</button>
       </div>
       <div class="dialog-body">
         <button class="btn primary" id="export">전체 JSON 저장</button>
         <p>
-          가족 설정과 모든 페이지를 저장합니다. 비밀번호와 이 기기의 설정은
+          공통 설정과 모든 페이지를 저장합니다. 비밀번호와 이 기기의 설정은
           제외됩니다.
         </p>
+        <label class="field"
+          >가져오기 방식<select id="importMode">
+            <option value="copy">사본 추가 · 현재 설정 유지</option>
+            <option value="move">새 설치로 이전 · 기존 초기 설정 교체</option>
+          </select></label
+        >
         <p>
-          가져오면 기존 페이지는 유지되고 구성원과 페이지가 사본으로 추가됩니다.
-          필요한 요일과 시간 범위가 확장됩니다.
+          사본은 별도 구성원과 페이지를 만들고 표시 범위를 넓힙니다. 이전은
+          일정이 없는 새 설치에서 한 번만 가능합니다. 파일을 선택하면 적용 전에
+          내역을 확인합니다.
         </p>
         <input type="file" accept=".json" id="importFile" />
         <p id="importMsg"></p>
       </div>
     </dialog>
-    <script src="app.js?v=4.0.0-beta1.3"></script>
+    <style>
+      #groupRows input:not([type="checkbox"]) {
+        min-width: 0;
+      }
+      #groupRows > div {
+        border: 1px solid #ccd5e0;
+        padding: 12px;
+        border-radius: 12px;
+        margin: 10px 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 52px auto;
+        gap: 8px;
+      }
+      #groupRows .choices {
+        grid-column: 1/-1;
+      }
+      #groupRows input[type="color"] {
+        padding: 2px;
+        width: 100%;
+        height: 40px;
+      }
+      #shortcuts:empty {
+        display: none;
+      }
+      #shortcuts button {
+        border-left-width: 5px;
+      }
+      #importMsg {
+        white-space: pre-line;
+      }
+    </style>
+    <script src="app.js?v=5.0.0-beta.1"></script>
     <style>
       @media (min-width: 701px) {
         .calendar.desktop-list .week {

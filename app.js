@@ -20,7 +20,7 @@ let DEFAULT_COLORS = {},
 const THEMES = {
   modern: ["Modern Light", "#f3f5f9", "#dcefe7", "#e1ebfb", "#eee4fa"],
   apple: ["Apple Minimal", "#f7f7f8", "#e2f2de", "#e1edff", "#f7e6ec"],
-  warm: ["Warm Family", "#f3eee6", "#dce7cb", "#d8e6ee", "#efd9c9"],
+  warm: ["Warm Neutral", "#f3eee6", "#dce7cb", "#d8e6ee", "#efd9c9"],
   dark: ["Premium Dark", "#202a39", "#396557", "#385681", "#644e80"],
   outline: ["Outline Planner", "#f7f8fa", "#e0f0e8", "#e4ecfa", "#f0e7fa"],
 };
@@ -55,7 +55,7 @@ function decodePrefs(v = {}) {
         ? "outline"
         : Object.hasOwn(THEMES, v.theme)
           ? v.theme
-          : "modern";
+          : "outline";
   return {
     theme: theme,
     scale: Number(v.scale) || 1,
@@ -111,7 +111,7 @@ const demo = new URLSearchParams(location.search).has("demo"),
   config = window.OURWEEK;
 
 const ns =
-  "ow4:" +
+  "ow5:" +
   location.pathname.replace(/index[.]html$/, "") +
   ":" +
   (demo ? "demo" : config?.url) +
@@ -128,7 +128,7 @@ let step = 10,
 
 const label = (id) =>
   id === "*"
-    ? "가족 전체"
+    ? "전체 구성원"
     : id
         .split(",")
         .map((x) => board.members.find((m) => m.id === x)?.name || "?")
@@ -136,9 +136,11 @@ const label = (id) =>
 
 function initial() {
   return {
-    format: "ourweek/2",
-    title: "Our Week",
+    format: "ourweek/3",
+    title: "주간 스케줄",
     members: [],
+    groups: [],
+    lockMinutes: 10,
     days: week.slice(0, 6),
     start: 540,
     end: 1260,
@@ -146,12 +148,12 @@ function initial() {
     pages: [
       {
         id: DEFAULT_PAGE,
-        name: "기본 시간표",
+        name: "기본 스케줄",
       },
     ],
     events: [],
     prefs: {
-      theme: "modern",
+      theme: "outline",
       cardStyle: "auto",
       colors: {},
     },
@@ -160,6 +162,9 @@ function initial() {
 
 function sample() {
   const d = initial();
+  d.groups = [
+    { id: "group1", name: "하늘과 바다", color: "#159578", ids: ["m0", "m1"] },
+  ];
   d.members = ["하늘", "바다", "봄"].map((name, i) => ({
     id: "m" + i,
     name: name,
@@ -170,7 +175,7 @@ function sample() {
     "피아노",
     "농구",
     "도서관",
-    "가족 산책",
+    "정기 모임",
     "미술",
     "영어",
     "과학 교실",
@@ -193,7 +198,7 @@ function sample() {
 }
 
 function apply(row) {
-  if (row.doc?.format && row.doc.format !== "ourweek/2")
+  if (row.doc?.format && row.doc.format !== "ourweek/3")
     throw Error("호환되지 않는 데이터 버전입니다.");
   revision = row.rev;
   snapshot = structuredClone(row);
@@ -219,11 +224,15 @@ function apply(row) {
       ...personal.colors,
     },
   });
-  PEOPLE.includes(filter) || (filter = "all");
+  PEOPLE.includes(filter) ||
+    board.groups.some((g) => g.id === filter) ||
+    (filter = "all");
   DAYS.includes(mobileDay) || (mobileDay = DAYS[0]);
   pages.some((p) => p.id === active) || (active = pages[0].id);
   $("ev-day").innerHTML = DAYS.map((d) => option(d, d + "요일")).join("");
-  document.title = document.querySelector("h1").textContent = board.title;
+  const heading = board.title === "Our Week" ? "주간 스케줄" : board.title;
+  document.querySelector("h1").textContent = heading;
+  document.title = heading + " · Weekly Schedule";
   $("range").textContent = time(START) + " – " + time(END);
   document.documentElement.style.setProperty("--cols", DAYS.length);
   document.documentElement.style.setProperty("--hours", hours());
@@ -238,7 +247,7 @@ function apply(row) {
   if (ready)
     notice(
       demo
-        ? "체험용 시간표 · 이 브라우저에만 저장됩니다. 관리자 버튼으로 편집을 체험하세요."
+        ? "체험용 스케줄 · 이 브라우저에만 저장됩니다. 관리자 버튼으로 편집을 체험하세요."
         : "",
     );
   else {
@@ -257,16 +266,54 @@ async function rpc(op, args = {}) {
   return data;
 }
 
-async function readBoard() {
+function metadata({ events, ...meta }) {
+  return meta;
+}
+async function readBoard(pg = active, item = null) {
   if (demo) return readLocal("data", sample());
-  const { data: data, error: error } = await db
-    .from("ow_board")
-    .select("*")
-    .single();
-  if (error) throw Error(error.message);
+  const { data, error } = await db.rpc("ow5_read", { pg, item });
+  if (error || data?.schema !== 1)
+    throw Error(error?.message || "주간 스케줄 v5용 DB 버전 1이 필요합니다.");
   return data;
 }
-
+let syncQueue = Promise.resolve();
+function changed(msg) {
+  syncQueue = syncQueue
+    .then(async () => {
+      if (busy) return;
+      if (!ready || document.querySelector("dialog[open]") || draggingEvent) {
+        status("새 변경 있음");
+        return;
+      }
+      const id = msg.new?.id || msg.old?.id;
+      if (!id) return load();
+      if (msg.eventType === "DELETE") {
+        const row = structuredClone(snapshot);
+        row.doc.events = row.doc.events.filter((x) => x.id !== id);
+        apply(row);
+        return;
+      }
+      if (msg.new.page_id !== active) return;
+      const seq = loadSeq,
+        page = active,
+        result = await readBoard(page, id);
+      if (
+        seq !== loadSeq ||
+        busy ||
+        active !== page ||
+        document.querySelector("dialog[open]") ||
+        draggingEvent
+      )
+        return;
+      if (result.rev !== revision) return load();
+      const row = structuredClone(snapshot);
+      row.doc.events = row.doc.events
+        .filter((x) => x.id !== id)
+        .concat(result.doc.events);
+      apply(row);
+    })
+    .catch(() => load());
+}
 async function load() {
   if (busy) return;
   const seq = ++loadSeq;
@@ -274,8 +321,8 @@ async function load() {
     const row = await readBoard();
     if (seq !== loadSeq || busy) return;
     if (!ready && board && !row.doc && $("house").open) return;
-    if (row.rev !== revision || !ready) {
-      if (ready && document.querySelector("dialog[open]")) {
+    if (!ready || row.rev !== revision || !same(row.doc, snapshot.doc)) {
+      if (ready && (draggingEvent || document.querySelector("dialog[open]"))) {
         status("새 변경 있음");
         return;
       }
@@ -283,8 +330,26 @@ async function load() {
     }
     status(demo ? "데모" : "연결됨", "ok");
   } catch (e) {
+    if (
+      String(e.message).includes("ow5_read") ||
+      String(e.message).includes("DB 버전")
+    ) {
+      token = "";
+      ready = false;
+      secure = null;
+      guardUI();
+      setWritable();
+      status("DB 확인 필요", "bad");
+      notice(
+        "주간 스케줄 v5는 DB 버전 1이 필요합니다. 기존 v3·v4 DB에는 설치 SQL을 실행하지 마세요. 새 프로젝트 연결과 설정 파일을 확인하세요.",
+      );
+      return;
+    }
     status("연결 실패", "bad");
-    notice("연결과 설치 상태를 확인하세요. " + e.message);
+    notice(
+      "데이터를 읽지 못했습니다. config.js와 Supabase 프로젝트 상태를 확인하세요. " +
+        e.message,
+    );
   }
 }
 
@@ -300,7 +365,7 @@ async function startBoard() {
     try {
       await new Promise((ok, no) => {
         const s = document.createElement("script");
-        s.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+        s.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1";
         s.onload = ok;
         s.onerror = no;
         document.head.append(s);
@@ -312,22 +377,30 @@ async function startBoard() {
           detectSessionInUrl: false,
         },
       });
-      db.channel("ourweek4")
+      db.channel("weekly5")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "ow5_events" },
+          changed,
+        )
         .on(
           "postgres_changes",
           {
             event: "UPDATE",
             schema: "public",
-            table: "ow_board",
+            table: "ow5_state",
           },
           load,
         )
-        .subscribe();
+        .subscribe((state) => {
+          if (state === "SUBSCRIBED") load();
+        });
     } catch {
       notice("연결 설정 또는 인터넷을 확인하세요.");
       return;
     }
   await load();
+  window.addEventListener("online", load);
   setInterval(load, 3e4);
   document.addEventListener(
     "close",
@@ -347,7 +420,8 @@ function lockNow() {
   render();
 }
 
-const expired = () => token && Date.now() - last > 6e5;
+const expired = () =>
+  token && Date.now() - last > (board.lockMinutes || 10) * 60000;
 
 setInterval(() => {
   expired() && lockNow();
@@ -367,18 +441,27 @@ for (const event of ["pointerdown", "keydown", "wheel"])
     true,
   );
 
-function login(change = false) {
+$("recover").onclick = () => login(true, true);
+function login(change = false, recovery = false) {
+  $("recover").hidden = change;
+  $("pw").parentElement.firstChild.textContent = recovery
+    ? "reset.sql 결과의 새 설치키"
+    : "현재 비밀번호";
   $("login").reset();
-  $("heading").textContent = change ? "비밀번호 변경" : "관리자 편집";
+  $("heading").textContent = recovery
+    ? "관리자 비밀번호 복구"
+    : change
+      ? "비밀번호 변경"
+      : "관리자 편집";
   $("change").hidden = !change;
   $("err").textContent = "";
-  $("auth").showModal();
+  if (!$("auth").open) $("auth").showModal();
   $("login").onsubmit = async (e) => {
     e.preventDefault();
     try {
       if (change && $("newPass").value !== $("checkPass").value)
         throw Error("비밀번호 확인이 다릅니다.");
-      const r = await rpc(change ? "change" : "login", {
+      const r = await rpc(recovery ? "setup" : change ? "change" : "login", {
         secret: $("pw").value,
         replacement: $("newPass").value,
       });
@@ -429,7 +512,7 @@ function same(a, b) {
 function merge(base, next, remote) {
   const conflict = () => {
     throw Error(
-      "같은 일정 또는 가족 설정이 변경됐습니다. 최신 내용을 확인하고 다시 시도하세요.",
+      "같은 일정 또는 공통 설정이 변경됐습니다. 최신 내용을 확인하고 다시 시도하세요.",
     );
   };
   const meta = ({ events: events, ...rest }) => rest;
@@ -454,6 +537,7 @@ async function perform(fn, dialog, message, undo) {
   expired() && lockNow();
   if (!writable() || busy || !ready) return;
   clearUndo();
+  const originalPage = active;
   busy = true;
   loadSeq++;
   setWritable();
@@ -464,31 +548,145 @@ async function perform(fn, dialog, message, undo) {
       events: events,
       pages: pages,
     };
-    const current = await readBoard();
-    current.rev !== revision && (doc = merge(snapshot.doc, doc, current.doc));
-    const row = {
-      rev: current.rev + 1,
-      doc: doc,
-    };
-    demo
-      ? writeLocal("data", row)
-      : await rpc("save", {
-          expected: current.rev,
-          payload: doc,
-        });
+
+    let row;
+    if (demo) {
+      const current = await readBoard();
+      if (current.rev !== revision) doc = merge(snapshot.doc, doc, current.doc);
+      row = { rev: current.rev + 1, doc };
+      writeLocal("data", row);
+    } else {
+      const before = snapshot.doc,
+        patch = { schema: 1, put: [], remove: [] };
+      if (!same(metadata(before), metadata(doc))) patch.meta = metadata(doc);
+      if (!before.migrated && doc.migrated) patch.migrate = true;
+      const base = new Map(before.events.map((x) => [x.id, x]));
+      for (const ev of doc.events) {
+        const old = base.get(ev.id);
+        base.delete(ev.id);
+        if (same(old, ev)) continue;
+        if (!old) delete ev.version;
+        patch.put.push({ ...ev });
+        ev.version = (old?.version || 0) + 1;
+      }
+      patch.remove = [...base.values()].map(({ id, version }) => ({
+        id,
+        version,
+      }));
+      const saved = await rpc("save", { expected: revision, payload: patch });
+      row = { rev: saved.rev, doc };
+    }
     dialog?.close();
+    if (!demo)
+      row = {
+        ...row,
+        doc: {
+          ...row.doc,
+          events: row.doc.events.filter((e) => e.page_id === active),
+        },
+      };
     apply(row);
     undo ? undo() : toast(message);
   } catch (e) {
-    dialog?.close();
-    apply(snapshot);
-    alert(e.message);
+    active = originalPage;
+    if (dialog?.id === "event-dialog" && dialog.open) {
+      // Roll back the model without touching the user's draft.
+      board = structuredClone(snapshot.doc);
+      pages = board.pages;
+      events = board.events;
+      let hint = e.message;
+      try {
+        const latest = (await readBoard(active)).doc;
+        const ev = latest.events.find((x) => x.id === editing);
+        if (editing)
+          hint += ev
+            ? "\n현재 저장된 일정 · " +
+              ev.title +
+              " / " +
+              ev.day_of_week +
+              " " +
+              ev.start_time +
+              "–" +
+              ev.end_time +
+              "\n" +
+              [ev.location, ev.pickup, ev.memo].filter(Boolean).join(" · ")
+            : "\n일정이 삭제됐습니다.";
+      } catch {}
+      alert(
+        hint +
+          "\n입력값을 유지했습니다. 변경 충돌 시 내용을 복사한 뒤 닫고 다시 열어 주세요.",
+      );
+    } else {
+      dialog?.close();
+      apply(snapshot);
+      alert(e.message);
+    }
   } finally {
     busy = false;
     setWritable();
     load();
   }
 }
+
+const combo = (ids) => [...ids].sort().join(",");
+const groupFor = (who) =>
+  board.groups.find((g) => combo(g.ids) === combo(who.split(",")));
+const personColor = (who) =>
+  groupFor(who)?.color || prefs.colors[who.split(",")[0]];
+function groupData() {
+  return [...$("groupRows").children].map((row) => ({
+    id: row.dataset.id,
+    name: row.children[0].value.trim(),
+    color: row.children[1].value,
+    ids: [...row.querySelectorAll(":checked")].map((c) => c.value),
+  }));
+}
+function checkGroups(groups, members) {
+  const keys = new Set();
+  for (const g of groups) {
+    if (
+      !g.name ||
+      new Set(g.ids).size < 2 ||
+      !g.ids.every((id) => members.some((m) => m.id === id)) ||
+      keys.has(combo(g.ids))
+    )
+      throw Error(
+        "그룹 이름과 구성원 2명 이상을 지정하세요. 같은 조합은 한 번만 등록할 수 있습니다.",
+      );
+    keys.add(combo(g.ids));
+  }
+}
+function refreshGroups() {
+  for (const row of $("groupRows").children) {
+    const checked = [...row.querySelectorAll(":checked")].map((c) => c.value);
+    row.lastChild.innerHTML = [...$("rows").children]
+      .map(
+        (m) =>
+          '<label><input type="checkbox" value="' +
+          esc(m.dataset.id) +
+          '" ' +
+          (checked.includes(m.dataset.id) ? "checked" : "") +
+          ">" +
+          esc(m.firstChild.value || "새 구성원") +
+          "</label>",
+      )
+      .join("");
+  }
+}
+function addGroup(g = {}) {
+  const row = document.createElement("div");
+  row.dataset.id = g.id || uid();
+  row.innerHTML =
+    '<input required maxlength="30" aria-label="그룹 이름" placeholder="그룹 이름"><input type="color" aria-label="그룹 색상"><button type="button" class="btn">삭제</button><div class="choices"></div>';
+  row.children[0].value = g.name || "";
+  row.children[1].value = hex(g.color, "#389677");
+  row.children[2].onclick = () => row.remove();
+  $("groupRows").append(row);
+  refreshGroups();
+  for (const c of row.querySelectorAll("input[type=checkbox]"))
+    c.checked = g.ids?.includes(c.value) || false;
+}
+$("addGroup").onclick = () => addGroup();
 
 function choose(e) {
   const selected = e ? e.person_name.split(",") : [];
@@ -503,13 +701,29 @@ function choose(e) {
       esc(label(p)) +
       "</label>",
   ).join("");
+  $("shortcuts").replaceChildren();
+  if (writable())
+    for (const g of board.groups) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn";
+      b.textContent = g.name;
+      b.style.borderColor = hex(g.color);
+      b.onclick = () => {
+        for (const input of inputs) input.checked = g.ids.includes(input.value);
+        update();
+      };
+      $("shortcuts").append(b);
+    }
   const inputs = [...$("targets").querySelectorAll("input")];
   function update() {
     $("ev-person").value = inputs
       .filter((i) => i.checked)
       .map((i) => i.value)
       .join(",");
-    inputs[0]?.setCustomValidity($("ev-person").value ? "" : "대상자를 선택하세요.");
+    inputs[0]?.setCustomValidity(
+      $("ev-person").value ? "" : "대상자를 선택하세요.",
+    );
     $("ev-person").onchange();
   }
   inputs.forEach(
@@ -538,15 +752,19 @@ function addMember(name = "", id = uid()) {
     if (events.some((e) => e.person_name.split(",").includes(id)))
       return alert("연결된 일정의 대상자를 먼저 변경하세요.");
     row.remove();
+    refreshGroups();
   };
   $("rows").append(row);
+  row.firstChild.onchange = refreshGroups;
+  refreshGroups();
 }
 
 function family() {
   $("houseForm").reset();
+  $("groupRows").replaceChildren();
   $("first").hidden = ready;
   $("warning").textContent = "";
-  $("familyName").value = board.title;
+  $("familyName").value = document.querySelector("h1").textContent;
   $("rows").replaceChildren();
   board.members.forEach((m) => addMember(m.name, m.id));
   ready || addMember();
@@ -579,6 +797,9 @@ function family() {
     .map((n) => option(n, n + "분"))
     .join("");
   $("interval").value = step;
+  $("groupRows").replaceChildren();
+  board.groups.forEach(addGroup);
+  $("lockMinutes").value = board.lockMinutes;
   $("house").showModal();
 }
 
@@ -601,6 +822,8 @@ $("houseForm").onsubmit = async (e) => {
     title = $("familyName").value.trim();
   const data = {
     members: members,
+    groups: groupData(),
+    lockMinutes: +$("lockMinutes").value,
     days: days,
     start: start,
     end: end,
@@ -608,6 +831,7 @@ $("houseForm").onsubmit = async (e) => {
     step: +$("interval").value,
   };
   try {
+    checkGroups(data.groups, members);
     if (
       !title ||
       !members.length ||
@@ -631,13 +855,24 @@ $("houseForm").onsubmit = async (e) => {
           board = {
             ...board,
             ...data,
-            prefs: decodePrefs(board.prefs),
+            prefs: {
+              ...board.prefs,
+              colors: Object.fromEntries(
+                Object.entries(decodePrefs(board.prefs).colors).filter(
+                  ([id]) => id === "*" || members.some((m) => m.id === id),
+                ),
+              ),
+            },
           };
         },
         $("house"),
-        "가족 설정을 저장했습니다.",
+        "공통 설정을 저장했습니다.",
       );
+    if (!$("setupKey").value.trim())
+      throw Error("SQL 실행 결과의 최초 설정키를 입력하세요.");
     const replacement = $("pass").value;
+    if ([...replacement].length < 8)
+      throw Error("관리자 비밀번호는 8자 이상 입력하세요.");
     if (replacement !== $("again").value)
       throw Error("비밀번호 확인이 다릅니다.");
     const doc = {
@@ -647,7 +882,7 @@ $("houseForm").onsubmit = async (e) => {
     const r = await rpc("setup", {
       secret: $("setupKey").value.trim(),
       replacement: replacement,
-      payload: doc,
+      payload: { schema: 1, meta: metadata(doc) },
       expected: 0,
     });
     token = r.token;
@@ -658,6 +893,7 @@ $("houseForm").onsubmit = async (e) => {
       rev: r.rev,
       doc: doc,
     });
+    toast("설치 완료 · 이제 일정을 추가할 수 있습니다.");
   } catch (e) {
     $("warning").textContent = e.message;
   }
@@ -679,13 +915,13 @@ $("reset").onclick = () => {
 };
 
 $("publish").onclick = () => {
-  confirm("선택한 테마와 카드, 색상을 가족 기본값으로 저장할까요?") &&
+  confirm("선택한 테마와 카드, 색상을 공통 기본값으로 저장할까요?") &&
     perform(
       () => {
         board.prefs = structuredClone(draftPrefs);
       },
       $("settings-dialog"),
-      "가족 기본값을 저장했습니다.",
+      "공통 기본값을 저장했습니다.",
     );
 };
 
@@ -726,153 +962,282 @@ function download(name, value) {
 $("backup-btn").onclick = () => {
   $("settings-dialog").close();
   $("importFile").value = "";
+  $("importMode").value = "copy";
   $("importMsg").textContent = "";
   $("vault").showModal();
 };
 
-$("export").onclick = () => {
-  writable() &&
-    download("OurWeek-4.json", JSON.stringify(snapshot.doc, null, 2));
-};
-
-$("importFile").onchange = async (e) => {
+async function checksum(data) {
+  if (!crypto.subtle) throw Error("백업 검증을 위해 HTTPS로 접속하세요.");
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(data)),
+  );
+  return Array.from(new Uint8Array(bytes), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+$("export").onclick = async () => {
   try {
-    const file = e.target.files[0];
-    if (!file) return;
-    const d = JSON.parse(await file.text()),
-      old = d.format === "ourweek/1";
-    const bad = () => {
-      throw Error("백업 형식, 대상자 또는 시간을 확인하세요.");
+    if (!writable() || busy) return;
+    const data = (await readBoard(null)).doc;
+    if (!data?.pages?.length) throw Error("백업할 데이터가 없습니다.");
+    download(
+      "WeeklySchedule-5.json",
+      JSON.stringify({ data, sha256: await checksum(data) }, null, 2),
+    );
+  } catch (e) {
+    $("importMsg").textContent = e.message;
+  }
+};
+function convertArchive(d, move) {
+  const old = d?.format === "ourweek/1",
+    bad = () => {
+      throw Error("파일 형식, 구성원, 시간과 페이지 연결을 확인하세요.");
     };
-    (!["ourweek/1", "ourweek/2"].includes(d.format) ||
-      !Array.isArray(d.pages) ||
-      !Array.isArray(d.events) ||
-      !d.pages.length ||
-      (old && d.count !== d.events.length)) &&
-      bad();
-    const people = new Map(),
-      pageIds = new Map(),
-      extra = [],
-      copies = [];
-    function member(id, name) {
-      if (!people.has(id)) {
-        (typeof name === "string" && name.trim()) || bad();
-        const m = {
-          id: uid(),
-          name: name,
-        };
-        extra.push(m);
-        people.set(id, m.id);
-      }
-      return people.get(id);
-    }
+  if (
+    !["ourweek/1", "ourweek/2", "ourweek/3"].includes(d?.format) ||
+    !Array.isArray(d.pages) ||
+    !d.pages.length ||
+    !Array.isArray(d.events) ||
+    (old && d.events.length !== d.count)
+  )
+    bad();
+  const out = move ? initial() : structuredClone(snapshot.doc);
+  const people = new Map(),
+    map = new Map(),
+    added = [],
+    colors = d.prefs?.colors || {};
+  if (move) {
+    out.migrated = true;
+    out.pages = [];
+    out.title = old ? board.title : String(d.title || "주간 스케줄");
     if (!old) {
-      if (!Array.isArray(d.members) || !d.members.length) bad();
-      for (const m of d.members) {
-        if (
-          typeof m.id !== "string" ||
-          !m.id ||
-          m.id.includes(",") ||
-          m.id === "*" ||
-          people.has(m.id)
-        )
-          bad();
-        member(m.id, m.name);
-      }
-    }
-    for (const p of d.pages) {
-      (typeof p.name === "string" &&
-        p.name.trim() &&
-        typeof p.id === "string" &&
-        p.id &&
-        !pageIds.has(p.id)) ||
+      if (
+        !Array.isArray(d.days) ||
+        !d.days.length ||
+        !d.days.every((v) => week.includes(v)) ||
+        ![5, 10, 15, 30, 60].includes(d.step) ||
+        ![d.start, d.end].every(
+          (n) => Number.isInteger(n) && n % 60 === 0 && n >= 0 && n <= 1440,
+        ) ||
+        d.start >= d.end
+      )
         bad();
-      const id = uid();
-      pageIds.set(p.id, id);
-      let name = p.name + " 사본",
-        n = 1;
-      while ([...pages, ...copies].some((p) => p.name === name))
-        name = p.name + " 사본 " + ++n;
-      copies.push({
-        id: id,
-        name: name,
+      Object.assign(out, {
+        days: d.days,
+        start: d.start,
+        end: d.end,
+        step: d.step,
+        lockMinutes: [5, 10, 30, 60].includes(d.lockMinutes)
+          ? d.lockMinutes
+          : 10,
       });
     }
-    let start = START,
-      end = END;
-    const days = new Set(DAYS);
-    const rows = d.events.map((x) => {
-      const validTime = (value) =>
-        typeof value === "string" &&
-        /^(?:[01]\d|2[0-3]):[0-5]\d(?::00(?:\.0+)?)?$/.test(value);
-      if (
-        !validTime(x.start_time) ||
-        !(validTime(x.end_time) || x.end_time === "24:00") ||
-        typeof x.person_name !== "string"
-      )
-        bad();
-      for (const k of [
-        "memo",
-        "pickup",
-        "location",
-        "font_family",
-        "font_weight",
-        "color",
-      ])
-        if (x[k] != null && typeof x[k] !== "string") bad();
-      const s = mins(x.start_time),
-        t = mins(x.end_time);
-      (s >= 0 &&
-        s < t &&
-        t <= 1440 &&
-        week.includes(x.day_of_week) &&
-        pageIds.has(x.page_id) &&
-        typeof x.title === "string") ||
-        bad();
-      days.add(x.day_of_week);
-      start = Math.min(start, Math.floor(s / 60) * 60);
-      end = Math.max(end, Math.ceil(t / 60) * 60);
-      const ids = old
-        ? x.person_name === "가족공통"
-          ? ["*"]
-          : x.person_name.split("&").map((n) => member(n, n))
-        : x.person_name === "*"
-          ? ["*"]
-          : x.person_name.split(",").map((id) => people.get(id));
-      ids.some((id) => !id) && bad();
-      return {
-        ...copyEvent(x, pageIds.get(x.page_id)),
-        id: uid(),
-        person_name: ids.join(","),
-        color: hex(x.color),
-        font_weight: x.font_weight === "bold" ? "bold" : "normal",
-      };
-    });
+    out.prefs = {
+      ...decodePrefs(d.prefs || {}),
+      colors: { "*": hex(colors[old ? "가족공통" : "*"], "#d39752") },
+    };
+  }
+  function add(id, name) {
     if (
-      !confirm(
-        "구성원 " +
-          extra.map((m) => m.name).join(", ") +
-          " / " +
-          copies.length +
-          "개 페이지 / " +
-          rows.length +
-          "건을 사본으로 추가합니다. 전체 일정은 모든 구성원에게 표시됩니다. 계속할까요?",
-      )
+      typeof id !== "string" ||
+      !id ||
+      id === "*" ||
+      typeof name !== "string" ||
+      !name.trim() ||
+      people.has(id)
     )
+      bad();
+    const key = uid();
+    people.set(id, key);
+    out.members.push({ id: key, name });
+    added.push(name);
+    out.prefs.colors[key] = hex(
+      colors[id],
+      SWATCHES[(added.length - 1) % SWATCHES.length],
+    );
+  }
+  if (old) {
+    for (const name of Object.keys(colors))
+      if (!name.startsWith("_") && !name.includes("&") && name !== "가족공통")
+        add(name, name);
+    for (const x of d.events)
+      if (x.person_name !== "가족공통")
+        for (const n of x.person_name.split("&")) if (!people.has(n)) add(n, n);
+    for (const name of Object.keys(colors))
+      if (name.includes("&"))
+        out.groups.push({
+          id: uid(),
+          ids: name.split("&").map((n) => people.get(n)),
+          name: name.replaceAll("&", " · "),
+          color: hex(colors[name]),
+        });
+  } else {
+    for (const m of d.members) add(m.id, m.name);
+    for (const g of d.groups || [])
+      out.groups.push({
+        id: uid(),
+        name: g.name,
+        ids: g.ids.map((v) => people.get(v)),
+        color: hex(g.color),
+      });
+  }
+  if (!people.size) bad();
+  checkGroups(out.groups, out.members);
+  const defaultSource =
+    d.pages.find((p) => p.id === DEFAULT_PAGE) || d.pages[0];
+  for (const p of d.pages) {
+    if (
+      !p.id ||
+      typeof p.id !== "string" ||
+      map.has(p.id) ||
+      typeof p.name !== "string" ||
+      !p.name.trim()
+    )
+      bad();
+    const id = move && p === defaultSource ? DEFAULT_PAGE : uid();
+    map.set(p.id, id);
+    let name = p.name;
+    if (!move) {
+      name += " 사본";
+      let i = 1;
+      while (out.pages.some((q) => q.name === name))
+        name = p.name + " 사본 " + ++i;
+    }
+    out.pages.push({ id, name });
+  }
+  const days = new Set(out.days),
+    counts = new Map();
+  for (const e of d.events) {
+    const valid = (t) =>
+      typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d(:00(\.0+)?)?$/.test(t);
+    if (
+      !map.has(e.page_id) ||
+      !week.includes(e.day_of_week) ||
+      typeof e.title !== "string" ||
+      !e.title.trim() ||
+      !valid(e.start_time) ||
+      !(valid(e.end_time) || e.end_time === "24:00") ||
+      mins(e.start_time) >= mins(e.end_time)
+    )
+      bad();
+    for (const k of [
+      "location",
+      "pickup",
+      "memo",
+      "font_family",
+      "color",
+      "font_weight",
+    ])
+      if (e[k] != null && typeof e[k] !== "string") bad();
+    if (e.font_size != null && !Number.isFinite(Number(e.font_size))) bad();
+    const all = e.person_name === (old ? "가족공통" : "*");
+    const ids = all
+      ? ["*"]
+      : e.person_name.split(old ? "&" : ",").map((n) => people.get(n));
+    if (ids.some((x) => !x) || new Set(ids).size !== ids.length) bad();
+    const ev = {
+      ...copyEvent(e, map.get(e.page_id)),
+      id: uid(),
+      person_name: ids.join(","),
+      start_time: shortTime(e.start_time),
+      end_time: shortTime(e.end_time),
+    };
+    out.events.push(ev);
+    counts.set(e.page_id, (counts.get(e.page_id) || 0) + 1);
+    days.add(e.day_of_week);
+    out.start = Math.min(out.start, 60 * Math.floor(mins(ev.start_time) / 60));
+    out.end = Math.max(out.end, 60 * Math.ceil(mins(ev.end_time) / 60));
+  }
+  out.days = week.filter((d) => days.has(d));
+  const summary = [
+    move
+      ? "초기 구성원과 설정을 백업 내용으로 교체합니다."
+      : "별도 구성원과 페이지 사본을 추가합니다. 전체 일정은 신규 구성원에게도 표시됩니다.",
+    "구성원 · " + added.join(", "),
+    ...d.pages.map((p) => p.name + " · " + (counts.get(p.id) || 0) + "건"),
+    "총 " + d.events.length + "건 · 비밀번호와 개인 설정은 유지합니다.",
+    old ? "가족공통은 전체로, & 조합은 복수 구성원으로 이전합니다." : "",
+    move
+      ? "이름·색상·테마 등 호환 설정을 적용합니다."
+      : "기존 공통 테마를 유지합니다.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return { out, first: map.get(defaultSource.id), summary };
+}
+$("importFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f || busy || !writable()) return;
+  e.target.value = "";
+  $("importMsg").textContent = "";
+  try {
+    const pack = JSON.parse(await f.text()),
+      d = pack.data || pack;
+    if (
+      pack.data ? (await checksum(d)) !== pack.sha256 : d.format !== "ourweek/2"
+    )
+      throw Error("백업 검증 실패 · 원본 JSON 파일을 선택하세요.");
+    const move = $("importMode").value === "move";
+    if (
+      move &&
+      (board.migrated ||
+        pages.length !== 1 ||
+        (await readBoard(null)).doc.events.length)
+    )
+      throw Error(
+        "초기 페이지 하나만 있고 일정이 없는 새 설치에서 이전하세요.",
+      );
+    const { out, first, summary } = convertArchive(d, move);
+    if (!$("vault").open || !writable() || !confirm(summary + "\n계속할까요?"))
       return;
-    perform(
+    await perform(
       () => {
-        board.members.push(...extra);
-        board.start = start;
-        board.end = end;
-        board.days = week.filter((d) => days.has(d));
-        pages.push(...copies);
-        events.push(...rows);
-        active = copies[0].id;
+        board = out;
+        pages = out.pages;
+        events = out.events;
+        active = first;
       },
       $("vault"),
-      "사본을 추가했습니다.",
+      "가져왔습니다.",
     );
+    if (move && snapshot.doc.migrated) {
+      const actual = await readBoard(null)
+        .then((row) => row.doc)
+        .catch(() => null);
+      if (!actual) {
+        alert(
+          "저장 후 확인에 실패했습니다. 다시 가져오기 전에 새로고침해 주세요.",
+        );
+        return;
+      }
+      const normalized = (doc) =>
+        doc.events
+          .map((ev) => JSON.stringify(copyEvent(ev, ev.page_id)))
+          .sort();
+      if (
+        !same(normalized(out), normalized(actual)) ||
+        !same(out.prefs, actual.prefs) ||
+        !same(
+          out.groups.map((g) => combo(g.ids)),
+          actual.groups.map((g) => combo(g.ids)),
+        ) ||
+        !same(out.pages, actual.pages) ||
+        !same(out.members, actual.members)
+      )
+        alert(
+          "이전 결과가 다릅니다. 원본을 유지하고 페이지와 일정을 확인하세요.",
+        );
+      else
+        toast(
+          "이전 확인 완료 · " +
+            actual.pages.length +
+            "개 페이지 · " +
+            actual.events.length +
+            "건",
+        );
+    }
   } catch (err) {
     $("importMsg").textContent = err.message;
   }
@@ -881,7 +1246,7 @@ $("importFile").onchange = async (e) => {
 let pages = [],
   events = [],
   prefs = {
-    theme: "modern",
+    theme: "outline",
     cardStyle: "auto",
     colors: {
       ...DEFAULT_COLORS,
@@ -964,7 +1329,9 @@ function clearUndo() {
 }
 
 function offerUndo(old, after) {
-  const undoRev = revision;
+  const undoRev = revision,
+    undoPage = active,
+    undoVersion = events.find((x) => x.id === old.id)?.version;
   if (!writable()) return;
   clearUndo();
   clearTimeout(toastTimer);
@@ -981,7 +1348,9 @@ function offerUndo(old, after) {
   $("undo").hidden = false;
   undoTimer = setTimeout(clearUndo, 8e3);
   $("restore").onclick = () =>
-    undoRev !== revision
+    undoPage !== active ||
+    undoRev !== revision ||
+    (after && events.find((x) => x.id === old.id)?.version !== undoVersion)
       ? toast("일정이 변경되어 취소할 수 없습니다.")
       : perform(
           async () => {
@@ -996,7 +1365,7 @@ function offerUndo(old, after) {
                 back,
               );
             } else {
-              events.push(old);
+              events.push({ ...old, id: uid() });
             }
           },
           null,
@@ -1008,7 +1377,11 @@ $("remove-page").onclick = () => {
   const target = active;
   if (
     target === DEFAULT_PAGE ||
-    !confirm("이 시간표와 포함된 모든 일정을 삭제할까요? 되돌릴 수 없습니다.")
+    !confirm(
+      "스케줄과 일정 " +
+        events.filter((e) => e.page_id === target).length +
+        "건을 삭제할까요? 되돌릴 수 없습니다.",
+    )
   )
     return;
   perform(
@@ -1019,7 +1392,7 @@ $("remove-page").onclick = () => {
       writeLocal(demo ? "ow2-demo-active" : "ow2-active", active);
     },
     $("page-dialog"),
-    "시간표를 삭제했습니다.",
+    "스케줄을 삭제했습니다.",
   );
 };
 
@@ -1057,7 +1430,7 @@ function paint(e) {
       e.use_custom_color || legacy
         ? hex(e.color)
         : hex(
-            prefs.colors[e.person_name.split(",")[0]],
+            personColor(e.person_name),
             DEFAULT_COLORS[e.person_name] || "#818b9d",
           ),
     dark = prefs.theme === "dark",
@@ -1113,15 +1486,29 @@ function renderPages() {
           `<button class="page-tab" data-page="${esc(p.id)}" aria-selected="${p.id === active}">${esc(p.name)}</button>`,
       )
       .join("") +
-    `<button class="add-page" id="new-page" data-write ${!ready || legacy || busy ? "disabled" : ""}>＋ 시간표 추가</button>`;
+    `<button class="add-page" id="new-page" data-write ${!ready || legacy || busy ? "disabled" : ""}>＋ 스케줄 추가</button>`;
   $("pages")
     .querySelectorAll("[data-page]")
     .forEach(
       (b) =>
-        (b.onclick = () => {
-          active = b.dataset.page;
-          writeLocal(demo ? "ow2-demo-active" : "ow2-active", active);
-          render();
+        (b.onclick = async () => {
+          if (busy || !ready || active === b.dataset.page) return;
+          const target = b.dataset.page;
+          busy = true;
+          loadSeq++;
+          setWritable();
+          try {
+            const row = await readBoard(target);
+            active = target;
+            apply(row);
+            writeLocal(demo ? "ow2-demo-active" : "ow2-active", active);
+          } catch (error) {
+            alert(error.message);
+          } finally {
+            busy = false;
+            setWritable();
+            load();
+          }
         }),
     );
   $("new-page").onclick = () => openPage("create");
@@ -1131,10 +1518,11 @@ function renderFilters() {
   $("filters").innerHTML = [
     ["all", "전체"],
     ...PEOPLE.map((p) => [p, esc(label(p))]),
+    ...board.groups.map((g) => [g.id, esc(g.name)]),
   ]
     .map(
       ([k, n]) =>
-        `<button class="seg" data-filter="${k}" aria-pressed="${k === filter}">${k === "all" ? "" : `<i class="dot" style="background:${hex(prefs.colors[k])}"></i>`}${n}</button>`,
+        `<button class="seg" data-filter="${k}" aria-pressed="${k === filter}">${k === "all" ? "" : `<i class="dot" style="background:${hex(board.groups.find((g) => g.id === k)?.color || prefs.colors[k])}"></i>`}${n}</button>`,
     )
     .join("");
   $("filters")
@@ -1164,7 +1552,8 @@ function visible() {
     (e) =>
       e.page_id === active &&
       (filter === "all" ||
-        e.person_name === "*" ||
+        groupFor(e.person_name)?.id === filter ||
+        (e.person_name === "*" && PEOPLE.includes(filter)) ||
         e.person_name.split(",").includes(filter)),
   );
 }
@@ -1335,7 +1724,7 @@ function cardEvent(e, lane, count) {
   String(e.font_family).includes("Serif") &&
     (el.style.fontFamily = "'Noto Serif KR',serif");
   e.font_weight === "bold" && (el.style.fontWeight = "700");
-  el.innerHTML = `<strong>${esc(e.title)}</strong><span class="time">${esc(shortTime(e.start_time))}${outline ? "–" : " – "}${esc(shortTime(e.end_time))}</span><span class="person"><span class="person-full">${esc(label(e.person_name))}</span><span class="person-abbr">${esc(e.person_name === "*" ? "가족" : label(e.person_name))}</span></span>`;
+  el.innerHTML = `<strong>${esc(e.title)}</strong><span class="time">${esc(shortTime(e.start_time))}${outline ? "–" : " – "}${esc(shortTime(e.end_time))}</span><span class="person"><span class="person-full">${esc(label(e.person_name))}</span><span class="person-abbr">${esc(e.person_name === "*" ? "전체" : label(e.person_name))}</span></span>`;
   el.setAttribute(
     "aria-label",
     `${e.title}, ${label(e.person_name)}, ${shortTime(e.start_time)}–${shortTime(e.end_time)}`,
@@ -1403,24 +1792,24 @@ function renderGrid() {
       half.style.top = (h + 0.5) * hour + "px";
       col.append(half);
     }
+    // Click selects the half-hour cell, independently of the minute picker.
     const slot = (x) =>
       Math.min(
-        END - step,
+        END - 30,
         Math.max(
           START,
           START +
-            Math.floor(
-              (((x.clientY - col.getBoundingClientRect().top) / hour) * 60) /
-                step,
-            ) *
-              step,
+            30 *
+              Math.floor(
+                (2 * (x.clientY - col.getBoundingClientRect().top)) / hour,
+              ),
         ),
       );
     col.onclick = (x) => {
       !ready ||
         legacy ||
         screen ||
-        x.target !== col ||
+        (x.target !== col && !x.target.classList.contains("half")) ||
         openEvent(null, day, slot(x));
     };
     col.ondragover = (x) => {
@@ -1575,7 +1964,9 @@ function selectedTime(p) {
 function duration() {
   const s = selectedTime("start"),
     e = selectedTime("end");
-  $("end-h").setCustomValidity(e > s ? "" : "종료 시간을 시작 시간보다 늦게 선택하세요.");
+  $("end-h").setCustomValidity(
+    e > s ? "" : "종료 시간을 시작 시간보다 늦게 선택하세요.",
+  );
   $("duration").textContent =
     e > s
       ? `소요 시간 ${Math.floor((e - s) / 60) ? Math.floor((e - s) / 60) + "시간 " : ""}${(e - s) % 60 ? ((e - s) % 60) + "분" : ""}`
@@ -1617,7 +2008,11 @@ function setEventDays(event, day) {
   update();
 }
 
-function openEvent(e = null, day = "", start = Math.max(START, Math.min(14 * 60, END - 60))) {
+function openEvent(
+  e = null,
+  day = "",
+  start = Math.max(START, Math.min(14 * 60, END - 60)),
+) {
   if (!e && (!writable() || !ready || legacy || busy)) return;
   $("event-form")
     .querySelectorAll("input,select,textarea,.swatch")
@@ -1639,10 +2034,7 @@ function openEvent(e = null, day = "", start = Math.max(START, Math.min(14 * 60,
   $("ev-pickup").value = e?.pickup || "";
   $("ev-memo").value = e?.memo || "";
   $("ev-custom").checked = !!e?.use_custom_color;
-  $("ev-color").value = hex(
-    e?.color,
-    prefs.colors[$("ev-person").value.split(",")[0]],
-  );
+  $("ev-color").value = hex(e?.color, personColor($("ev-person").value));
   $("ev-font").value = String(e?.font_family).includes("Serif")
     ? "serif"
     : "default";
@@ -1666,7 +2058,7 @@ function payload() {
     end_time: time(selectedTime("end")),
     color: $("ev-custom").checked
       ? $("ev-color").value
-      : hex(prefs.colors[$("ev-person").value.split(",")[0]]),
+      : hex(personColor($("ev-person").value)),
     use_custom_color: $("ev-custom").checked,
     font_size: Number($("ev-size").value),
     font_family:
@@ -1871,15 +2263,20 @@ function openPage(mode) {
   pageMode = mode;
   $("page-heading").textContent =
     mode === "create"
-      ? "새 시간표 만들기"
+      ? "새 스케줄 만들기"
       : mode === "import"
         ? "기존 일정 불러오기"
-        : "시간표 관리";
+        : "스케줄 관리";
   $("page-name-field").hidden = mode === "import";
   $("page-name").required = mode !== "import";
   $("page-name").value =
     (mode === "rename" && pages.find((p) => p.id === active)?.name) || "";
   $("page-tools").hidden = mode !== "rename";
+  $("order").hidden = mode !== "rename";
+  $("order").innerHTML = pages
+    .map((p, i) => option(String(i), String(i + 1) + "번째"))
+    .join("");
+  $("order").value = pages.findIndex((p) => p.id === active);
   $("copy-section").hidden = mode === "rename";
   $("copy-source").innerHTML =
     option("", "불러오지 않음") +
@@ -1899,12 +2296,24 @@ $("page-menu").onclick = () => openPage("rename");
 
 $("import-mode").onclick = () => openPage("import");
 
-$("copy-source").onchange = () => {
+let copyRows = [];
+$("copy-source").onchange = async () => {
   const p = $("copy-source").value;
+  $("copy-list").replaceChildren();
+  copyRows = [];
+  if (p)
+    try {
+      const result = await readBoard(p);
+      if ($("copy-source").value !== p) return;
+      copyRows = result.doc.events;
+    } catch (e) {
+      alert(e.message);
+      return;
+    }
   $("copy-controls").hidden = !p;
   $("copy-all").checked = true;
   $("copy-list").innerHTML =
-    events
+    copyRows
       .filter((e) => (e.page_id || DEFAULT_PAGE) === p)
       .sort(
         (a, b) =>
@@ -1970,24 +2379,27 @@ $("page-form").onsubmit = (x) => {
     ids = [...$("copy-list").querySelectorAll("input:checked")].map(
       (b) => b.dataset.copy,
     ),
-    selected = events.filter(
+    selected = copyRows.filter(
       (e) =>
         String(e.page_id || DEFAULT_PAGE) === source &&
         ids.includes(String(e.id)),
     );
-  if (mode !== "import" && !name) return toast("시간표 이름을 입력하세요.");
+  if (mode !== "import" && !name) return toast("스케줄 이름을 입력하세요.");
   if (mode === "import" && !selected.length)
     return toast("불러올 일정을 선택하세요.");
   if (
     mode !== "import" &&
     pages.some((p) => p.name === name && (mode === "create" || p.id !== active))
   )
-    return toast("같은 이름의 시간표가 이미 있습니다.");
+    return toast("같은 이름의 스케줄이 이미 있습니다.");
   const target = active;
   perform(
     async () => {
       if (mode === "rename") {
-        pages.find((p) => p.id === target).name = name;
+        const page = pages.find((p) => p.id === target);
+        page.name = name;
+        pages.splice(pages.indexOf(page), 1);
+        pages.splice(+$("order").value, 0, page);
       } else if (mode === "create") {
         let newId;
         newId = uid();
@@ -2025,9 +2437,9 @@ $("page-form").onsubmit = (x) => {
     },
     $("page-dialog"),
     mode === "create"
-      ? "새 시간표를 만들었습니다."
+      ? "새 스케줄을 만들었습니다."
       : mode === "rename"
-        ? "시간표 이름을 변경했습니다."
+        ? "스케줄 이름을 변경했습니다."
         : "일정을 불러왔습니다. (동일 일정 제외)",
   );
 };
@@ -2061,8 +2473,7 @@ $("view-btn").onclick = () => {
 
 function screenUI() {
   document.querySelector(".brand p").textContent =
-    (screen && pages.find((p) => p.id === active)?.name) ||
-    "우리 가족의 주간 일정 · Beta 1.3";
+    (screen && pages.find((p) => p.id === active)?.name) || "Weekly Schedule";
   document.body.classList.toggle("screen-mode", screen);
   $("fullscreen-btn").innerHTML = icon(screen ? "exit" : "full");
   $("fullscreen-btn").title = screen ? "전체 화면 종료" : "전체 화면";
@@ -2135,9 +2546,7 @@ $("ev-color").oninput = () => ($("ev-custom").checked = true);
 
 $("ev-person").onchange = () => {
   $("ev-custom").checked ||
-    ($("ev-color").value = hex(
-      prefs.colors[$("ev-person").value.split(",")[0]],
-    ));
+    ($("ev-color").value = hex(personColor($("ev-person").value)));
 };
 
 for (const p of ["start", "end"]) {
@@ -2298,7 +2707,7 @@ function buildPrintSheet() {
           e.use_custom_color || legacy
             ? hex(e.color)
             : hex(
-                prefs.colors[e.person_name.split(",")[0]],
+                personColor(e.person_name),
                 DEFAULT_COLORS[e.person_name] || "#818b9d",
               );
         const bg = mix(c, "#ffffff", 0.79),
@@ -2324,11 +2733,11 @@ setPrintMode(printMode);
 
 $("print-btn").onclick = () => {
   if (!ready) {
-    toast("시간표를 불러온 후 인쇄해 주세요.");
+    toast("스케줄을 불러온 후 인쇄해 주세요.");
     return;
   }
   if (screen) return;
-  const name = pages.find((p) => p.id === active)?.name || "기본 시간표";
+  const name = pages.find((p) => p.id === active)?.name || "기본 스케줄";
   $("print-scope").textContent =
     name + " · " + (filter === "all" ? "전체 일정" : filter + " 일정");
   $("print-form").querySelector(`input[value="${printMode}"]`).checked = true;
