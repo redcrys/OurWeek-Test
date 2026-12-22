@@ -13,7 +13,8 @@
     <meta name="robots" content="noindex" />
     <script src="config.js"></script>
     <style>
-      :root {
+      :root,
+      [data-palette="modern"] {
         color-scheme: light;
         --bg: #f3f5f9;
         --panel: #fff;
@@ -25,12 +26,13 @@
         --accent: #344b68;
         --accentText: #fff;
         --today: #eef4fc;
-        --shadow: 0 5px 22px #243b5510;
+        --shadow: 0 3px 16px #243b5510;
         --hour: 60px;
         --radius: 15px;
         font-family: Pretendard, Inter, "Noto Sans KR", system-ui, sans-serif;
       }
-      html[data-theme="apple"] {
+      html[data-theme="apple"],
+      [data-palette="apple"] {
         --bg: #f7f7f8;
         --panel: #fff;
         --sub: #f5f5f7;
@@ -40,9 +42,10 @@
         --grid: #ededf0;
         --accent: #2869c4;
         --today: #edf5ff;
-        --shadow: 0 4px 20px #22222209;
+        --shadow: 0 3px 16px #22222209;
       }
-      html[data-theme="warm"] {
+      html[data-theme="warm"],
+      [data-palette="warm"] {
         --bg: #f3eee6;
         --panel: #fffcf7;
         --sub: #f6f1e9;
@@ -52,9 +55,10 @@
         --grid: #eee6da;
         --accent: #826a50;
         --today: #f7ecd9;
-        --shadow: 0 5px 22px #6c4e2410;
+        --shadow: 0 3px 16px #6c4e2410;
       }
-      html[data-theme="outline"] {
+      html[data-theme="outline"],
+      [data-palette="outline"] {
         --bg: #f7f8fa;
         --panel: #fff;
         --sub: #f4f5f7;
@@ -66,7 +70,8 @@
         --today: #eef3fc;
         --shadow: 0 3px 16px #2734490a;
       }
-      html[data-theme="dark"] {
+      html[data-theme="dark"],
+      [data-palette="dark"] {
         color-scheme: dark;
         --bg: #151c29;
         --panel: #202a39;
@@ -78,7 +83,7 @@
         --accent: #a9c2ef;
         --accentText: #18263b;
         --today: #26364c;
-        --shadow: 0 5px 22px #0003;
+        --shadow: 0 3px 16px #0003;
       }
       * {
         box-sizing: border-box;
@@ -797,14 +802,16 @@
       }
       .theme-grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 9px;
+        grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+        gap: 8px;
       }
       .theme-option {
-        text-align: left;
         padding: 9px;
+        display: grid;
+        gap: 6px;
+        justify-items: start;
         border: 1px solid var(--line);
-        border-radius: 12px;
+        border-radius: 10px;
         font-size: 12px;
         font-weight: 600;
       }
@@ -812,24 +819,105 @@
         outline: 2px solid var(--accent);
         outline-offset: -1px;
       }
-      .theme-preview {
-        display: flex;
-        height: 47px;
-        border-radius: 7px;
+      .palette-sample {
+        width: 100%;
+        height: 24px;
+        display: grid;
+        grid-template-columns: 2fr 1fr 1fr 1fr;
+        background: var(--bg);
+        border-radius: 5px;
+        overflow: hidden;
+        border: 1px solid var(--line);
+      }
+      .palette-sample i:first-child {
+        grid-column: 2;
+        background: var(--line);
+      }
+      .palette-sample i:nth-child(2) {
+        background: var(--accent);
+      }
+      .palette-sample i:last-child {
+        background: var(--text);
+      }
+      #design-options {
+        display: grid;
+        gap: 16px;
+        margin: 12px 0 16px;
+      }
+      #card-style-grid .style-choice {
+        background: var(--panel);
+        color: var(--text);
+        border-color: var(--line);
+      }
+      #card-style-grid .style-choice[aria-pressed="true"] {
+        outline-color: var(--accent);
+        outline-offset: -2px;
+      }
+      #card-style-grid .style-choice small {
+        color: var(--muted);
+      }
+      .sample-grid {
+        display: block;
         padding: 7px;
-        gap: 4px;
-        margin-bottom: 7px;
+        border-radius: 6px;
+        background: var(--bg);
       }
-      .theme-preview i {
-        flex: 1;
-        border-radius: 4px;
-        margin-top: 5px;
+      .sample-card {
+        font-size: 12px;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        border-radius: 6px;
+        overflow: hidden;
+        min-height: 55px;
+        background: var(--panel);
+        color: var(--text);
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--event-accent);
       }
-      .theme-preview i:nth-child(2) {
-        margin-top: 14px;
+      .sample-clock {
+        font-size: 10px;
+        letter-spacing: -0.2px;
+        font-variant-numeric: tabular-nums;
+        padding: 3px 6px;
       }
-      .theme-preview i:nth-child(3) {
-        margin-top: 0;
+      .sample-card b {
+        padding: 3px 6px;
+      }
+      [data-card-key="outline"] .sample-card {
+        border: 2px solid var(--event-accent);
+      }
+      [data-card-key="accent"] .sample-card {
+        border-color: color-mix(in srgb, var(--event-accent) 72%, var(--line));
+        border-left: 5px solid var(--event-accent);
+      }
+      :is([data-card-key="outline"], [data-card-key="accent"]) .sample-clock {
+        background: var(--event-bg);
+        color: var(--event-fg);
+      }
+      :is([data-card-key="filled"], [data-card-key="minimal"]) .sample-clock {
+        order: 1;
+      }
+      [data-card-key="filled"] .sample-card {
+        background: var(--event-bg);
+        color: var(--event-fg);
+        border: 0;
+        border-left: 3px solid var(--event-accent);
+      }
+      @media (max-width: 390px) {
+        .theme-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        #card-style-grid .style-choice {
+          padding: 6px;
+        }
+        .sample-grid {
+          padding: 4px;
+        }
+        .sample-clock {
+          padding-inline: 3px;
+        }
       }
       .color-row {
         display: flex;
@@ -1243,11 +1331,6 @@
         background: var(--panel);
         color: var(--text);
       }
-      .theme-preview.outline i {
-        background: var(--panel) !important;
-        border: 1px solid var(--sample-color);
-        border-top: 8px solid var(--sample-color);
-      }
       .card-style-grid,
       .paper-style-grid {
         display: grid;
@@ -1313,24 +1396,6 @@
         background: var(--sample-panel);
         border: 1px solid var(--sample-color);
         border-top: 8px solid var(--sample-bg);
-      }
-      .style-sample.accent i {
-        background: linear-gradient(
-          var(--sample-bg) 0 8px,
-          var(--sample-panel) 8px
-        );
-        border: 1px solid var(--sample-color);
-        border-left-width: 4px;
-      }
-      #card-style-grid .style-choice:last-child:nth-child(odd) {
-        grid-column: 1/-1;
-        display: grid;
-        grid-template-columns: calc(50% - 14px) 1fr;
-        column-gap: 16px;
-        align-items: center;
-      }
-      #card-style-grid .style-choice:last-child:nth-child(odd) .style-sample {
-        grid-row: span 2;
       }
       .style-sample.minimal i {
         background: var(--sample-panel);
@@ -2180,17 +2245,33 @@
             <button type="button" class="btn" id="backup-btn" data-write>
               일정 백업 및 복원
             </button>
-            <div class="field">
-              <div class="label">테마</div>
-              <div class="theme-grid" id="theme-grid"></div>
-            </div>
-            <div class="field">
-              <div class="label">일정 카드 스타일</div>
-              <p class="hint">
-                일정 카드와 대상자 버튼에 함께 적용됩니다. 테마 기본값은 Outline
-                Planner에서 Outline, 나머지에서 Filled입니다.
-              </p>
-              <div class="card-style-grid" id="card-style-grid"></div>
+            <div id="design-options">
+              <div class="field">
+                <div class="label">카드 스타일</div>
+                <div
+                  class="card-style-grid"
+                  id="card-style-grid"
+                  role="group"
+                  aria-label="카드 스타일"
+                ></div>
+                <small class="hint"
+                  >시간과 제목의 배치, 테두리 모양을 정해요. 구성원과 그룹
+                  버튼도 같은 스타일을 사용해요.</small
+                >
+              </div>
+              <div class="field">
+                <div class="label">색상 테마</div>
+                <div
+                  class="theme-grid"
+                  id="theme-grid"
+                  role="group"
+                  aria-label="색상 테마"
+                ></div>
+                <small class="hint"
+                  >화면 색상만 바뀌고 카드 스타일과 대상자별 지정 색상은
+                  유지돼요.</small
+                >
+              </div>
             </div>
             <div class="field">
               <div class="label">대상자별 색상</div>
@@ -2229,14 +2310,14 @@
           </div>
           <p class="hint" id="settings-hint">이 브라우저에 저장됩니다.</p>
           <details id="about">
-            <summary>프로그램 정보 <span>v5.0.0-beta.5</span></summary>
+            <summary>프로그램 정보 <span>v5.0.0-beta.6</span></summary>
             <dl>
               <dt>프로그램</dt>
               <dd>주간 스케줄<br />Weekly Schedule</dd>
               <dt>DB 버전</dt>
               <dd>1</dd>
               <dt>현재 버전</dt>
-              <dd>v5.0.0-beta.5</dd>
+              <dd>v5.0.0-beta.6</dd>
               <dt>개발자</dt>
               <dd>sy</dd>
               <dt>열람 범위</dt>
@@ -2796,7 +2877,7 @@
         white-space: pre-line;
       }
     </style>
-    <script src="app.js?v=5.0.0-beta.5"></script>
+    <script src="app.js?v=5.0.0-beta.6"></script>
     <style>
       @media (min-width: 701px) {
         .calendar.desktop-list .week {

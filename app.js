@@ -17,20 +17,20 @@ let DEFAULT_COLORS = {},
     "#818b9d",
   ];
 
+// These keys also identify the palette declarations in index.html.
 const THEMES = {
-  modern: ["Modern Light", "#f3f5f9", "#dcefe7", "#e1ebfb", "#eee4fa"],
-  apple: ["Apple Minimal", "#f7f7f8", "#e2f2de", "#e1edff", "#f7e6ec"],
-  warm: ["Warm Neutral", "#f3eee6", "#dce7cb", "#d8e6ee", "#efd9c9"],
-  dark: ["Premium Dark", "#202a39", "#396557", "#385681", "#644e80"],
-  outline: ["Outline Planner", "#f7f8fa", "#e0f0e8", "#e4ecfa", "#f0e7fa"],
+  outline: "Planner Gray",
+  modern: "Modern Light",
+  apple: "Apple Minimal",
+  warm: "Warm Neutral",
+  dark: "Premium Dark",
 };
 
 const CARD_STYLES = {
-  auto: ["테마 기본값", "테마에 맞춰 자동 선택"],
+  outline: ["Outline", "시간 띠 + 컬러 테두리"],
+  accent: ["Outline Accent", "시간 띠 + 굵은 좌측 강조선"],
   filled: ["Filled", "파스텔 배경 + 좌측 강조선"],
-  outline: ["Outline", "흰색/패널 배경 + 컬러 테두리"],
-  minimal: ["Minimal", "패널 배경 + 좌측 강조선"],
-  accent: ["Outline Accent", "얇은 테두리 + 굵은 좌측 강조선"],
+  minimal: ["Minimal", "단색 배경 + 좌측 강조선"],
 };
 
 const PAPER_STYLES = {
@@ -40,22 +40,23 @@ const PAPER_STYLES = {
   mono: ["Monochrome", "흑백 프린터용"],
 };
 
-const validCard = (v) => (Object.hasOwn(CARD_STYLES, v) ? v : "auto");
-
-const effectiveCard = (theme, style) =>
-  validCard(style) === "auto"
-    ? theme === "outline"
-      ? "outline"
-      : "filled"
-    : style;
+const validCard = (v) => (Object.hasOwn(CARD_STYLES, v) ? v : "outline");
+// Legacy auto was resolved against the theme in use when the page opened.
+// Resolve it on input only. From then on cardStyle is always explicit.
+function readCardStyle(value, theme) {
+  if (value == null || value === "auto")
+    return theme === "outline" ? "outline" : "filled";
+  return validCard(value);
+}
 
 // Both outline presets use the same height-aware typography and time strip.
 const cardLayout = (style) => (style === "accent" ? "outline" : style);
 
-function decodePrefs(v = {}) {
+function decodePrefs(v = {}, localTheme) {
   const raw = v.colors || {},
-    theme =
-      v.theme === "modern" && raw._ow_theme === "outline"
+    theme = Object.hasOwn(THEMES, localTheme)
+      ? localTheme
+      : v.theme === "modern" && raw._ow_theme === "outline"
         ? "outline"
         : Object.hasOwn(THEMES, v.theme)
           ? v.theme
@@ -63,7 +64,7 @@ function decodePrefs(v = {}) {
   return {
     theme: theme,
     scale: Number(v.scale) || 1,
-    cardStyle: validCard(v.cardStyle ?? raw._ow_card_style),
+    cardStyle: readCardStyle(v.cardStyle ?? raw._ow_card_style, theme),
     colors: Object.fromEntries(
       PEOPLE.map((p) => [p, hex(raw[p], DEFAULT_COLORS[p])]),
     ),
@@ -186,7 +187,7 @@ function initial() {
     events: [],
     prefs: {
       theme: "outline",
-      cardStyle: "auto",
+      cardStyle: "outline",
       colors: {},
     },
   };
@@ -249,14 +250,17 @@ function apply(row) {
       p === "*" ? "#d39752" : SWATCHES[i % SWATCHES.length],
     ]),
   );
-  prefs = decodePrefs({
-    ...board.prefs,
-    ...personal,
-    colors: {
-      ...board.prefs.colors,
-      ...personal.colors,
+  prefs = decodePrefs(
+    {
+      ...board.prefs,
+      ...personal,
+      colors: {
+        ...board.prefs.colors,
+        ...personal.colors,
+      },
     },
-  });
+    personal.theme,
+  );
   PEOPLE.includes(filter) ||
     board.groups.some((g) => g.id === filter) ||
     (filter = "all");
@@ -1050,7 +1054,9 @@ $("reset").onclick = () => {
 };
 
 $("publish").onclick = () => {
-  confirm("선택한 테마와 카드, 색상을 공통 기본값으로 저장할까요?") &&
+  confirm(
+    "선택한 카드 스타일과 테마, 대상자별 색상을 공통 기본값으로 저장할까요?",
+  ) &&
     perform(
       () => {
         board.prefs = structuredClone(draftPrefs);
@@ -1068,6 +1074,10 @@ $("settings-form").onsubmit = (e) => {
   };
   for (const k of ["theme", "cardStyle", "scale"])
     draftPrefs[k] !== defaults[k] && (personal[k] = draftPrefs[k]);
+  // An explicit palette override must never re-trigger legacy auto on reload.
+  if (personal.theme && !Object.hasOwn(CARD_STYLES, board.prefs.cardStyle)) {
+    personal.cardStyle = draftPrefs.cardStyle;
+  }
   for (const p of PEOPLE)
     draftPrefs.colors[p] !== defaults.colors[p] &&
       (personal.colors[p] = draftPrefs.colors[p]);
@@ -1395,7 +1405,7 @@ let pages = [],
   events = [],
   prefs = {
     theme: "outline",
-    cardStyle: "auto",
+    cardStyle: "outline",
     colors: {
       ...DEFAULT_COLORS,
     },
@@ -1586,9 +1596,10 @@ function paint(e) {
         );
   return paintColor(color);
 }
-function paintColor(c) {
-  const dark = prefs.theme === "dark",
-    bg = mix(c, dark ? "#202a39" : "#ffffff", dark ? 0.64 : 0.79),
+function paintColor(c, theme = prefs.theme) {
+  const dark = theme === "dark",
+    panel = dark ? "#202a39" : theme === "warm" ? "#fffcf7" : "#ffffff",
+    bg = mix(c, panel, dark ? 0.64 : 0.79),
     fg =
       luminance(bg) > 0.35 ? mix(c, "#172333", 0.72) : mix(c, "#ffffff", 0.8);
   return `--event-accent:${c};--event-bg:${bg};--event-fg:${fg}`;
@@ -1619,7 +1630,7 @@ function setWritable() {
 
 function render() {
   document.documentElement.dataset.theme = prefs.theme;
-  const style = effectiveCard(prefs.theme, prefs.cardStyle);
+  const style = prefs.cardStyle;
   document.documentElement.dataset.cardStyle = style;
   document.documentElement.dataset.card = cardLayout(style);
   renderPages();
@@ -1808,8 +1819,7 @@ function cardEvent(e, lane, count) {
       20,
       Math.max(10, (Number(e.font_size) || 14) * prefs.scale),
     );
-  const outline =
-    cardLayout(effectiveCard(prefs.theme, prefs.cardStyle)) === "outline";
+  const outline = cardLayout(prefs.cardStyle) === "outline";
   let mode =
       available < 13
         ? "tiny"
@@ -2320,46 +2330,44 @@ function styleSample(style, colors, theme = "modern") {
 }
 
 function renderCardOptions() {
-  $("card-style-grid").innerHTML = Object.entries(CARD_STYLES)
+  const { theme, cardStyle, colors } = draftPrefs;
+  const grid = $("card-style-grid");
+  const color = hex(colors[PEOPLE[0]], SWATCHES[0]);
+  grid.dataset.palette = theme;
+  grid.innerHTML = Object.entries(CARD_STYLES)
     .map(
-      ([k, t]) =>
-        `<button type="button" class="style-choice" data-card-key="${k}" aria-pressed="${validCard(draftPrefs.cardStyle) === k}">${styleSample(effectiveCard(draftPrefs.theme, k), draftPrefs.colors, draftPrefs.theme)}<strong>${t[0]}</strong><small>${t[1]}</small></button>`,
+      ([key, [title, desc]]) => `
+    <button type="button" class="style-choice" data-card-key="${key}" aria-pressed="${cardStyle === key}">
+    <span class="sample-grid" aria-hidden="true">
+      <span class="sample-card" style="${paintColor(color, theme)}"><span class="sample-clock">14:00 – 15:00</span><b>독서 모임</b></span>
+    </span>
+    <strong>${title}</strong><small>${desc}</small></button>`,
     )
     .join("");
-  $("card-style-grid")
-    .querySelectorAll("button")
-    .forEach(
-      (b) =>
-        (b.onclick = () => {
-          draftPrefs.cardStyle = b.dataset.cardKey;
-          renderCardOptions();
-        }),
-    );
+  for (const b of grid.querySelectorAll("button"))
+    b.onclick = () => {
+      draftPrefs.cardStyle = b.dataset.cardKey;
+      for (const item of grid.children)
+        item.setAttribute("aria-pressed", String(item === b));
+    };
 }
-
 function renderThemeOptions() {
-  $("theme-grid").innerHTML = Object.entries(THEMES)
+  const grid = $("theme-grid");
+  grid.innerHTML = Object.entries(THEMES)
     .map(
-      ([k, t]) =>
-        `<button type="button" class="theme-option" data-theme-key="${k}" aria-pressed="${draftPrefs.theme === k}"><div class="theme-preview ${k === "outline" ? "outline" : ""}" style="background:${t[1]}">${t
-          .slice(2)
-          .map(
-            (c, i) =>
-              `<i style="background:${c};--sample-color:${DEFAULT_COLORS[PEOPLE[i]]}"></i>`,
-          )
-          .join("")}</div>${t[0]}</button>`,
+      ([key, title]) => `
+    <button type="button" class="theme-option" data-theme-key="${key}" aria-pressed="${draftPrefs.theme === key}">
+    <span class="palette-sample" data-palette="${key}" aria-hidden="true"><i></i><i></i><i></i></span>
+    ${title}</button>`,
     )
     .join("");
-  $("theme-grid")
-    .querySelectorAll("button")
-    .forEach(
-      (b) =>
-        (b.onclick = () => {
-          draftPrefs.theme = b.dataset.themeKey;
-          renderThemeOptions();
-          renderCardOptions();
-        }),
-    );
+  for (const b of grid.children)
+    b.onclick = () => {
+      draftPrefs.theme = b.dataset.themeKey;
+      for (const item of grid.children)
+        item.setAttribute("aria-pressed", String(item === b));
+      renderCardOptions();
+    };
 }
 
 function renderColorSettings() {
