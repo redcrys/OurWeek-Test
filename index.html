@@ -1314,6 +1314,24 @@
         border: 1px solid var(--sample-color);
         border-top: 8px solid var(--sample-bg);
       }
+      .style-sample.accent i {
+        background: linear-gradient(
+          var(--sample-bg) 0 8px,
+          var(--sample-panel) 8px
+        );
+        border: 1px solid var(--sample-color);
+        border-left-width: 4px;
+      }
+      #card-style-grid .style-choice:last-child:nth-child(odd) {
+        grid-column: 1/-1;
+        display: grid;
+        grid-template-columns: calc(50% - 14px) 1fr;
+        column-gap: 16px;
+        align-items: center;
+      }
+      #card-style-grid .style-choice:last-child:nth-child(odd) .style-sample {
+        grid-row: span 2;
+      }
       .style-sample.minimal i {
         background: var(--sample-panel);
         border: 1px solid var(--line);
@@ -2169,7 +2187,7 @@
             <div class="field">
               <div class="label">일정 카드 스타일</div>
               <p class="hint">
-                테마와 별개로 선택할 수 있습니다. 테마 기본값은 Outline
+                일정 카드와 대상자 버튼에 함께 적용됩니다. 테마 기본값은 Outline
                 Planner에서 Outline, 나머지에서 Filled입니다.
               </p>
               <div class="card-style-grid" id="card-style-grid"></div>
@@ -2211,14 +2229,14 @@
           </div>
           <p class="hint" id="settings-hint">이 브라우저에 저장됩니다.</p>
           <details id="about">
-            <summary>프로그램 정보 <span>v5.0.0-beta.3</span></summary>
+            <summary>프로그램 정보 <span>v5.0.0-beta.5</span></summary>
             <dl>
               <dt>프로그램</dt>
               <dd>주간 스케줄<br />Weekly Schedule</dd>
               <dt>DB 버전</dt>
               <dd>1</dd>
               <dt>현재 버전</dt>
-              <dd>v5.0.0-beta.3</dd>
+              <dd>v5.0.0-beta.5</dd>
               <dt>개발자</dt>
               <dd>sy</dd>
               <dt>열람 범위</dt>
@@ -2482,7 +2500,12 @@
             이름 옆 색상 버튼에서 공통 색상을 고르세요. 내 화면에 따로 지정한
             색상이 우선합니다.
           </p>
+          <p class="hint" id="legacyNames" hidden>
+            같은 이름에 번호를 붙여 구분했어요. 이름을 확인하고 저장하면
+            모두에게 적용됩니다. 기존 일정 연결은 유지됩니다.
+          </p>
           <div id="rows"></div>
+          <div id="duplicateName" role="alert"></div>
           <button type="button" class="btn" id="plus">＋ 구성원 추가</button>
           <p><strong>그룹</strong></p>
           <small
@@ -2663,29 +2686,78 @@
       #shortcuts:empty {
         display: none;
       }
+      #duplicateName:not(:empty) {
+        color: var(--text);
+        font-weight: 600;
+        padding: 8px 10px;
+        border-left: 3px solid #d65f59;
+        overflow-wrap: anywhere;
+      }
+      #rows input[aria-invalid="true"] {
+        border-color: #d65f59;
+      }
       .person-choice {
-        --edge: color-mix(in srgb, var(--chip) 72%, var(--line));
         display: inline-flex;
         align-items: center;
-        gap: 7px;
         padding: 8px 12px;
         min-height: 40px;
-        border: 1px solid var(--edge);
-        border-left: 5px solid var(--chip);
-        border-radius: 10px;
-        background: var(--panel);
-        color: var(--text);
+        position: relative;
+        border: 0;
+        border-left: 3px solid var(--event-accent);
+        border-radius: 7px;
+        background: var(--event-bg);
+        color: var(--event-fg);
         font-weight: 650;
         overflow-wrap: anywhere;
         max-width: 100%;
       }
-      .person-choice[aria-pressed="true"] {
-        background: color-mix(in srgb, var(--chip) 19%, var(--panel));
-        box-shadow: inset 0 0 0 1px var(--edge);
+      html[data-card="minimal"] .person-choice {
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--event-accent);
+        background: var(--panel);
+        color: var(--text);
       }
-      .person-choice[aria-pressed="true"]:before {
+      html[data-card="outline"] .person-choice {
+        border: var(--outline-width) solid var(--event-accent);
+        border-radius: 9px;
+        background: linear-gradient(var(--event-bg) 0 6px, var(--panel) 6px);
+        color: var(--text);
+        padding-block: 10px 5px;
+      }
+      html[data-card-style="accent"][data-card="outline"]
+        :is(.event, .list-event, .person-choice) {
+        border-width: 1px;
+        border-left-width: 5px;
+        border-color: color-mix(in srgb, var(--event-accent) 72%, var(--line));
+        border-left-color: var(--event-accent);
+      }
+      .person-choice[aria-pressed="true"] {
+        box-shadow: inset 0 0 0 100px
+          color-mix(in srgb, var(--event-accent) 13%, transparent);
+      }
+      .person-choice[aria-pressed="true"]:after {
         content: "✓";
+        position: absolute;
+        right: -4px;
+        top: -5px;
+        width: 16px;
+        height: 16px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--text);
+        color: var(--panel);
+        font-size: 11px;
+        line-height: 1;
+        box-shadow: 0 0 0 1px var(--panel);
         font-weight: 800;
+      }
+      #targets,
+      #shortcuts {
+        row-gap: 10px;
+      }
+      #shortcuts:not(:empty) {
+        margin-bottom: 4px;
       }
       .person-choice:disabled {
         opacity: 1;
@@ -2724,7 +2796,7 @@
         white-space: pre-line;
       }
     </style>
-    <script src="app.js?v=5.0.0-beta.3"></script>
+    <script src="app.js?v=5.0.0-beta.5"></script>
     <style>
       @media (min-width: 701px) {
         .calendar.desktop-list .week {

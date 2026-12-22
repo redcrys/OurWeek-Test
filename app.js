@@ -30,6 +30,7 @@ const CARD_STYLES = {
   filled: ["Filled", "파스텔 배경 + 좌측 강조선"],
   outline: ["Outline", "흰색/패널 배경 + 컬러 테두리"],
   minimal: ["Minimal", "패널 배경 + 좌측 강조선"],
+  accent: ["Outline Accent", "얇은 테두리 + 굵은 좌측 강조선"],
 };
 
 const PAPER_STYLES = {
@@ -47,6 +48,9 @@ const effectiveCard = (theme, style) =>
       ? "outline"
       : "filled"
     : style;
+
+// Both outline presets use the same height-aware typography and time strip.
+const cardLayout = (style) => (style === "accent" ? "outline" : style);
 
 function decodePrefs(v = {}) {
   const raw = v.colors || {},
@@ -126,12 +130,40 @@ let step = 10,
   personal = readLocal("design", {}),
   snapshot;
 
+// Keep distinct IDs even when an old backup contains duplicate names.
+const nameKey = (value) =>
+  value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+function uniqueName(value, used, reserved = null) {
+  const base = value.trim();
+  let next = base;
+  for (
+    let n = 2;
+    used.has(nameKey(next)) || (n > 2 && reserved?.has(nameKey(next)));
+    n++
+  ) {
+    const suffix = " (" + n + ")";
+    const chars = Array.from(base);
+    while (chars.length && chars.join("").length + suffix.length > 30)
+      chars.pop();
+    next = chars.join("").trimEnd() + suffix;
+  }
+  used.add(nameKey(next));
+  return next;
+}
+function displayNames(members) {
+  const used = new Set();
+  const reserved = new Set(members.map((m) => nameKey(m.name)));
+  return new Map(
+    members.map((m) => [m.id, uniqueName(m.name, used, reserved)]),
+  );
+}
+let memberNames = new Map();
 const label = (id) =>
   id === "*"
     ? "전체 구성원"
     : id
         .split(",")
-        .map((x) => board.members.find((m) => m.id === x)?.name || "?")
+        .map((x) => memberNames.get(x) || "?")
         .join(" · ");
 
 function initial() {
@@ -203,6 +235,7 @@ function apply(row) {
   revision = row.rev;
   snapshot = structuredClone(row);
   board = structuredClone(row.doc || initial());
+  memberNames = displayNames(board.members);
   pages = board.pages;
   events = board.events;
   DAYS = board.days;
@@ -656,7 +689,29 @@ function checkGroups(groups, members) {
     keys.add(combo(g.ids));
   }
 }
+function validateNames() {
+  const seen = new Set();
+  let duplicate = null;
+  for (const row of $("rows").children) {
+    const input = row.firstChild,
+      key = nameKey(input.value);
+    const repeated = key !== "" && seen.has(key);
+    input.setCustomValidity(
+      repeated ? "이미 사용 중인 이름입니다. 다른 이름을 입력하세요." : "",
+    );
+    input.setAttribute("aria-invalid", String(repeated));
+    if (repeated && !duplicate) duplicate = input;
+    seen.add(key);
+  }
+  $("duplicateName").textContent = duplicate
+    ? "‘" +
+      duplicate.value.trim() +
+      "’ 이름이 겹칩니다. 다른 이름이나 별명을 입력하세요."
+    : "";
+  return !duplicate;
+}
 function refreshGroups() {
+  validateNames();
   for (const row of $("groupRows").children) {
     const checked = [...row.querySelectorAll(":checked")].map((c) => c.value);
     row.lastChild.innerHTML = [...$("rows").children]
@@ -762,7 +817,7 @@ function choose(e) {
     b.type = "button";
     b.className = "person-choice";
     b.textContent = name;
-    b.style.setProperty("--chip", hex(color));
+    b.style.cssText = paintColor(hex(color));
     b.disabled = !writable();
     b.onclick = onclick;
     parent.append(b);
@@ -797,7 +852,8 @@ function choose(e) {
     summary.textContent = group
       ? group.name + "  ·  " + label(who)
       : who === "*"
-        ? "전체 구성원  ·  " + board.members.map((m) => m.name).join(" · ")
+        ? "전체 구성원  ·  " +
+          board.members.map((m) => memberNames.get(m.id)).join(" · ")
         : "";
     summary.hidden = !summary.textContent;
     $("ev-person").value = who;
@@ -837,7 +893,10 @@ function family() {
   $("warning").textContent = "";
   $("familyName").value = document.querySelector("h1").textContent;
   $("rows").replaceChildren();
-  board.members.forEach((m) => addMember(m.name, m.id));
+  $("legacyNames").hidden = !board.members.some(
+    (m) => m.name.trim() !== memberNames.get(m.id),
+  );
+  board.members.forEach((m) => addMember(memberNames.get(m.id), m.id));
   ready || addMember();
   $("days").innerHTML = week
     .map(
@@ -883,6 +942,7 @@ $("family").onclick = () => {
 
 $("houseForm").onsubmit = async (e) => {
   e.preventDefault();
+  if (!validateNames()) return;
   const members = [...$("rows").children].map((r) => ({
     id: r.dataset.id,
     name: r.firstChild.value.trim(),
@@ -1114,6 +1174,13 @@ function convertArchive(d, move) {
       colors: { "*": hex(colors[old ? "가족공통" : "*"], "#d39752") },
     };
   }
+  const usedNames = new Set(
+    [...displayNames(out.members).values()].map(nameKey),
+  );
+  const renamed = [];
+  const reservedNames = old
+    ? null
+    : new Set(d.members.map((m) => nameKey(m.name)));
   function add(id, name) {
     if (
       typeof id !== "string" ||
@@ -1126,6 +1193,9 @@ function convertArchive(d, move) {
       bad();
     const key = uid();
     people.set(id, key);
+    const original = name.trim();
+    name = uniqueName(original, usedNames, reservedNames);
+    if (name !== original) renamed.push(original + " → " + name);
     out.members.push({ id: key, name });
     added.push(name);
     out.prefs.colors[key] = hex(
@@ -1231,6 +1301,9 @@ function convertArchive(d, move) {
       ? "초기 구성원과 설정을 백업 내용으로 교체합니다."
       : "별도 구성원과 페이지 사본을 추가합니다. 전체 일정은 신규 구성원에게도 표시됩니다.",
     "구성원 · " + added.join(", "),
+    renamed.length
+      ? "겹치는 이름은 별도 구성원으로 구분합니다.\n" + renamed.join("\n")
+      : "",
     ...d.pages.map((p) => p.name + " · " + (counts.get(p.id) || 0) + "건"),
     "총 " + d.events.length + "건 · 비밀번호와 개인 설정은 유지합니다.",
     old ? "가족공통은 전체로, & 조합은 복수 구성원으로 이전합니다." : "",
@@ -1504,14 +1577,17 @@ function luminance(h) {
 }
 
 function paint(e) {
-  const c =
-      e.use_custom_color || legacy
-        ? hex(e.color)
-        : hex(
-            personColor(e.person_name),
-            DEFAULT_COLORS[e.person_name] || "#818b9d",
-          ),
-    dark = prefs.theme === "dark",
+  const color =
+    e.use_custom_color || legacy
+      ? hex(e.color)
+      : hex(
+          personColor(e.person_name),
+          DEFAULT_COLORS[e.person_name] || "#818b9d",
+        );
+  return paintColor(color);
+}
+function paintColor(c) {
+  const dark = prefs.theme === "dark",
     bg = mix(c, dark ? "#202a39" : "#ffffff", dark ? 0.64 : 0.79),
     fg =
       luminance(bg) > 0.35 ? mix(c, "#172333", 0.72) : mix(c, "#ffffff", 0.8);
@@ -1543,10 +1619,9 @@ function setWritable() {
 
 function render() {
   document.documentElement.dataset.theme = prefs.theme;
-  document.documentElement.dataset.card = effectiveCard(
-    prefs.theme,
-    prefs.cardStyle,
-  );
+  const style = effectiveCard(prefs.theme, prefs.cardStyle);
+  document.documentElement.dataset.cardStyle = style;
+  document.documentElement.dataset.card = cardLayout(style);
   renderPages();
   renderFilters();
   renderSummary();
@@ -1733,7 +1808,8 @@ function cardEvent(e, lane, count) {
       20,
       Math.max(10, (Number(e.font_size) || 14) * prefs.scale),
     );
-  const outline = effectiveCard(prefs.theme, prefs.cardStyle) === "outline";
+  const outline =
+    cardLayout(effectiveCard(prefs.theme, prefs.cardStyle)) === "outline";
   let mode =
       available < 13
         ? "tiny"
