@@ -2018,8 +2018,14 @@
           </div>
           <div class="field">
             <span class="label">대상자</span>
-            <div class="choices" id="shortcuts"></div>
-            <div id="targets"></div>
+            <div
+              class="choices"
+              id="shortcuts"
+              role="group"
+              aria-label="그룹 선택"
+            ></div>
+            <div id="targets" role="group" aria-label="구성원 선택"></div>
+            <div id="selectedPeople" aria-live="polite" hidden></div>
             <input type="hidden" id="ev-person" />
           </div>
           <div class="field" id="single-day">
@@ -2205,14 +2211,14 @@
           </div>
           <p class="hint" id="settings-hint">이 브라우저에 저장됩니다.</p>
           <details id="about">
-            <summary>프로그램 정보 <span>v5.0.0-beta.2</span></summary>
+            <summary>프로그램 정보 <span>v5.0.0-beta.3</span></summary>
             <dl>
               <dt>프로그램</dt>
               <dd>주간 스케줄<br />Weekly Schedule</dd>
               <dt>DB 버전</dt>
               <dd>1</dd>
               <dt>현재 버전</dt>
-              <dd>v5.0.0-beta.2</dd>
+              <dd>v5.0.0-beta.3</dd>
               <dt>개발자</dt>
               <dd>sy</dd>
               <dt>열람 범위</dt>
@@ -2472,6 +2478,10 @@
             >스케줄 제목<input id="familyName" maxlength="36" required
           /></label>
           <strong>구성원</strong>
+          <p class="hint">
+            이름 옆 색상 버튼에서 공통 색상을 고르세요. 내 화면에 따로 지정한
+            색상이 우선합니다.
+          </p>
           <div id="rows"></div>
           <button type="button" class="btn" id="plus">＋ 구성원 추가</button>
           <p><strong>그룹</strong></p>
@@ -2567,37 +2577,154 @@
       </div>
     </dialog>
     <style>
-      #groupRows input:not([type="checkbox"]) {
-        min-width: 0;
+      #house #rows > div,
+      #groupRows > div {
+        display: grid;
+        align-items: center;
+        gap: 6px;
+        margin: 8px 0;
+        grid-template-columns: minmax(0, 1fr) 52px auto auto;
       }
       #groupRows > div {
-        border: 1px solid #ccd5e0;
-        padding: 12px;
-        border-radius: 12px;
-        margin: 10px 0;
-        display: grid;
         grid-template-columns: minmax(0, 1fr) 52px auto;
-        gap: 8px;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
       }
-      #groupRows .choices {
+      #groupRows .choices,
+      .palette {
         grid-column: 1/-1;
       }
-      #groupRows input[type="color"] {
-        padding: 2px;
-        width: 100%;
+      #house .pick-color {
         height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        border-radius: 10px;
+      }
+      .pick-color:before {
+        content: "";
+        width: 23px;
+        height: 23px;
+        border-radius: 50%;
+        background: var(--chip);
+        box-shadow: inset 0 0 0 1px #0002;
+      }
+      .pick-color:after {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-right: 2px solid var(--muted);
+        border-bottom: 2px solid var(--muted);
+        transform: translateY(-2px) rotate(45deg);
+      }
+      .pick-color[aria-expanded="true"] {
+        outline: 2px solid var(--chip);
+        outline-offset: -2px;
+      }
+      .palette:not([hidden]) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        border-radius: 10px;
+        background: var(--bg);
+        padding: 10px;
+      }
+      .preset {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        padding: 0;
+        font-size: 18px;
+        font-weight: 800;
+      }
+      .preset[aria-pressed="true"]:before {
+        content: "✓";
+      }
+      .custom-color {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 600;
+        color: var(--text);
+        font-size: 13px;
+        cursor: pointer;
+        margin-left: auto;
+      }
+      #house .custom-color input {
+        width: 40px;
+        flex: none;
+        padding: 3px;
       }
       #shortcuts:empty {
         display: none;
       }
-      #shortcuts button {
-        border-left-width: 5px;
+      .person-choice {
+        --edge: color-mix(in srgb, var(--chip) 72%, var(--line));
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 12px;
+        min-height: 40px;
+        border: 1px solid var(--edge);
+        border-left: 5px solid var(--chip);
+        border-radius: 10px;
+        background: var(--panel);
+        color: var(--text);
+        font-weight: 650;
+        overflow-wrap: anywhere;
+        max-width: 100%;
+      }
+      .person-choice[aria-pressed="true"] {
+        background: color-mix(in srgb, var(--chip) 19%, var(--panel));
+        box-shadow: inset 0 0 0 1px var(--edge);
+      }
+      .person-choice[aria-pressed="true"]:before {
+        content: "✓";
+        font-weight: 800;
+      }
+      .person-choice:disabled {
+        opacity: 1;
+        cursor: default;
+      }
+      #selectedPeople {
+        font-size: 13px;
+        color: var(--text);
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 460px) {
+        #house #rows .btn,
+        #groupRows .btn {
+          padding: 7px 9px;
+        }
+        .person-choice {
+          padding: 7px 10px;
+        }
+      }
+      @media (max-width: 510px) {
+        .palette:not([hidden]) {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+          justify-items: center;
+          gap: 8px 4px;
+        }
+        .custom-color {
+          grid-column: 5;
+          grid-row: 1 / 3;
+          flex-direction: column-reverse;
+          margin-left: 6px;
+        }
       }
       #importMsg {
         white-space: pre-line;
       }
     </style>
-    <script src="app.js?v=5.0.0-beta.2"></script>
+    <script src="app.js?v=5.0.0-beta.3"></script>
     <style>
       @media (min-width: 701px) {
         .calendar.desktop-list .week {

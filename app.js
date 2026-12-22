@@ -637,7 +637,7 @@ function groupData() {
   return [...$("groupRows").children].map((row) => ({
     id: row.dataset.id,
     name: row.children[0].value.trim(),
-    color: row.children[1].value,
+    color: row.querySelector("input[type=color]").value,
     ids: [...row.querySelectorAll(":checked")].map((c) => c.value),
   }));
 }
@@ -673,14 +673,76 @@ function refreshGroups() {
       .join("");
   }
 }
+function colorPicker(row, initialColor, kind) {
+  const trigger = row.querySelector(".pick-color");
+  const panel = document.createElement("div");
+  panel.className = "palette";
+  panel.hidden = true;
+  panel.innerHTML =
+    SWATCHES.map(
+      (c, i) =>
+        '<button type="button" class="preset" data-value="' +
+        c +
+        '" aria-label="' +
+        ["초록", "파랑", "보라", "주황", "분홍", "올리브", "청록", "회색"][i] +
+        '" style="background:' +
+        c +
+        ";color:" +
+        (luminance(c) > 0.179 ? "#080808" : "#fff") +
+        '"></button>',
+    ).join("") +
+    '<label class="custom-color">직접 선택<input type="color" aria-label="' +
+    kind +
+    ' 색상 직접 선택"></label>';
+  row.insertBefore(panel, row.querySelector(".choices"));
+  const custom = panel.querySelector("input");
+  const presets = panel.querySelectorAll(".preset");
+  function update(value) {
+    custom.value = hex(value);
+    trigger.style.setProperty("--chip", custom.value);
+    trigger.title = kind + " 색상 변경 " + custom.value;
+    trigger.setAttribute("aria-label", trigger.title);
+    for (const b of presets)
+      b.setAttribute("aria-pressed", String(b.dataset.value === custom.value));
+  }
+  function expand(state) {
+    panel.hidden = !state;
+    trigger.setAttribute("aria-expanded", String(state));
+  }
+  trigger.onclick = () => {
+    const show = panel.hidden;
+    for (const b of $("house").querySelectorAll(
+      '.pick-color[aria-expanded="true"]',
+    ))
+      if (b !== trigger) b.click();
+    expand(show);
+  };
+  for (const b of presets)
+    b.onclick = () => {
+      update(b.dataset.value);
+      expand(false);
+      trigger.focus();
+    };
+  custom.oninput = custom.onchange = () => update(custom.value);
+  expand(false);
+  update(initialColor);
+}
+
 function addGroup(g = {}) {
   const row = document.createElement("div");
   row.dataset.id = g.id || uid();
   row.innerHTML =
-    '<input required maxlength="30" aria-label="그룹 이름" placeholder="그룹 이름"><input type="color" aria-label="그룹 색상"><button type="button" class="btn">삭제</button><div class="choices"></div>';
-  row.children[0].value = g.name || "";
-  row.children[1].value = hex(g.color, "#389677");
+    '<input required maxlength="30" aria-label="그룹 이름" placeholder="그룹 이름"><button type="button" class="pick-color"></button><button type="button" class="btn">삭제</button><div class="choices"></div>';
+  row.firstChild.value = g.name || "";
   row.children[2].onclick = () => row.remove();
+  colorPicker(
+    row,
+    hex(
+      g.color,
+      SWATCHES[($("groupRows").childElementCount + 3) % SWATCHES.length],
+    ),
+    "그룹",
+  );
   $("groupRows").append(row);
   refreshGroups();
   for (const c of row.querySelectorAll("input[type=checkbox]"))
@@ -689,53 +751,58 @@ function addGroup(g = {}) {
 $("addGroup").onclick = () => addGroup();
 
 function choose(e) {
-  const selected = e ? e.person_name.split(",") : [];
-  $("targets").innerHTML = PEOPLE.map(
-    (p) =>
-      '<label><input type="checkbox" value="' +
-      esc(p) +
-      '" ' +
-      (selected.includes(p) ? "checked " : "") +
-      (writable() ? "" : "disabled") +
-      ">" +
-      esc(label(p)) +
-      "</label>",
-  ).join("");
-  $("shortcuts").replaceChildren();
-  if (writable())
-    for (const g of board.groups) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "btn";
-      b.textContent = g.name;
-      b.style.borderColor = hex(g.color);
-      b.onclick = () => {
-        for (const input of inputs) input.checked = g.ids.includes(input.value);
-        update();
-      };
-      $("shortcuts").append(b);
-    }
-  const inputs = [...$("targets").querySelectorAll("input")];
+  let selected = new Set(e ? e.person_name.split(",") : []);
+  const groups = $("shortcuts"),
+    members = $("targets"),
+    summary = $("selectedPeople");
+  groups.replaceChildren();
+  members.replaceChildren();
+  function button(parent, name, color, onclick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "person-choice";
+    b.textContent = name;
+    b.style.setProperty("--chip", hex(color));
+    b.disabled = !writable();
+    b.onclick = onclick;
+    parent.append(b);
+    return b;
+  }
+  const teamButtons = board.groups.map((g) =>
+    button(groups, g.name, g.color, () => {
+      selected = new Set(combo(g.ids) === combo(selected) ? [] : g.ids);
+      update();
+    }),
+  );
+  const memberButtons = PEOPLE.map((id) =>
+    button(members, label(id), prefs.colors[id], () => {
+      if (selected.has(id)) selected.delete(id);
+      else if (id === "*") selected = new Set(["*"]);
+      else {
+        selected.delete("*");
+        selected.add(id);
+      }
+      update();
+    }),
+  );
   function update() {
-    $("ev-person").value = inputs
-      .filter((i) => i.checked)
-      .map((i) => i.value)
-      .join(",");
-    inputs[0]?.setCustomValidity(
-      $("ev-person").value ? "" : "대상자를 선택하세요.",
+    const who = PEOPLE.filter((id) => selected.has(id)).join(",");
+    const group = groupFor(who);
+    teamButtons.forEach((b, i) =>
+      b.setAttribute("aria-pressed", String(board.groups[i] === group)),
     );
+    memberButtons.forEach((b, i) =>
+      b.setAttribute("aria-pressed", String(selected.has(PEOPLE[i]))),
+    );
+    summary.textContent = group
+      ? group.name + "  ·  " + label(who)
+      : who === "*"
+        ? "전체 구성원  ·  " + board.members.map((m) => m.name).join(" · ")
+        : "";
+    summary.hidden = !summary.textContent;
+    $("ev-person").value = who;
     $("ev-person").onchange();
   }
-  inputs.forEach(
-    (i) =>
-      (i.onchange = () => {
-        i.checked &&
-          inputs.forEach((j) => {
-            (i.value === "*") !== (j.value === "*") && (j.checked = false);
-          });
-        update();
-      }),
-  );
   update();
 }
 
@@ -743,22 +810,26 @@ function addMember(name = "", id = uid()) {
   const row = document.createElement("div");
   row.dataset.id = id;
   row.innerHTML =
-    '<input aria-label="이름" required maxlength="30" placeholder="이름 또는 별명"><button type="button" class="btn" aria-label="위로">↑</button><button type="button" class="btn">삭제</button>';
+    '<input aria-label="이름" required maxlength="30" placeholder="이름 또는 별명"><button type="button" class="pick-color"></button><button type="button" class="btn" aria-label="위로">↑</button><button type="button" class="btn">삭제</button>';
   row.firstChild.value = name;
-  row.children[1].onclick = () => {
+  row.children[2].onclick = () => {
     row.previousElementSibling && row.previousElementSibling.before(row);
+    refreshGroups();
   };
-  row.lastChild.onclick = () => {
+  row.children[3].onclick = () => {
     if (events.some((e) => e.person_name.split(",").includes(id)))
       return alert("연결된 일정의 대상자를 먼저 변경하세요.");
     row.remove();
     refreshGroups();
   };
+  const fallback =
+    DEFAULT_COLORS[id] ||
+    SWATCHES[$("rows").childElementCount % SWATCHES.length];
+  colorPicker(row, hex(board.prefs.colors[id], fallback), "구성원");
   $("rows").append(row);
-  row.firstChild.onchange = refreshGroups;
+  row.firstChild.oninput = refreshGroups;
   refreshGroups();
 }
-
 function family() {
   $("houseForm").reset();
   $("groupRows").replaceChildren();
@@ -823,6 +894,18 @@ $("houseForm").onsubmit = async (e) => {
   const data = {
     members: members,
     groups: groupData(),
+    prefs: {
+      ...board.prefs,
+      colors: {
+        "*": hex(board.prefs.colors["*"], "#d39752"),
+        ...Object.fromEntries(
+          [...$("rows").children].map((row) => [
+            row.dataset.id,
+            row.querySelector("input[type=color]").value,
+          ]),
+        ),
+      },
+    },
     lockMinutes: +$("lockMinutes").value,
     days: days,
     start: start,
@@ -855,14 +938,6 @@ $("houseForm").onsubmit = async (e) => {
           board = {
             ...board,
             ...data,
-            prefs: {
-              ...board.prefs,
-              colors: Object.fromEntries(
-                Object.entries(decodePrefs(board.prefs).colors).filter(
-                  ([id]) => id === "*" || members.some((m) => m.id === id),
-                ),
-              ),
-            },
           };
         },
         $("house"),
@@ -1379,9 +1454,12 @@ $("remove-page").onclick = async () => {
   const index = pages.findIndex((page) => page.id === target);
   if (index < 0) return;
   const count = events.filter((e) => e.page_id === target).length;
-  if (!confirm(
-    `「${pages[index].name}」 스케줄을 삭제할까요?\n포함된 일정 ${count}건도 함께 삭제됩니다. 되돌릴 수 없습니다.`,
-  )) return;
+  if (
+    !confirm(
+      `「${pages[index].name}」 스케줄을 삭제할까요?\n포함된 일정 ${count}건도 함께 삭제됩니다. 되돌릴 수 없습니다.`,
+    )
+  )
+    return;
   const next = (pages[index + 1] ?? pages[index - 1]).id;
   await perform(
     () => {
@@ -2077,7 +2155,13 @@ $("event-form").onsubmit = (x) => {
   const p = payload(),
     s = mins(p.start_time),
     e = mins(p.end_time);
-  if (!p.person_name || !p.title || s < START || e > END || s >= e)
+  if (!p.person_name) {
+    $("selectedPeople").hidden = false;
+    $("selectedPeople").textContent = "대상자를 선택하세요.";
+    $("targets").querySelector("button")?.focus();
+    return;
+  }
+  if (!p.title || s < START || e > END || s >= e)
     return toast("대상자, 제목, 시간을 확인하세요.");
   const id = editing;
   const days = id === null ? chosenDays() : [p.day_of_week];
