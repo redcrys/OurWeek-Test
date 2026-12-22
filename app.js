@@ -1373,27 +1373,27 @@ function offerUndo(old, after) {
         );
 }
 
-$("remove-page").onclick = () => {
+$("remove-page").onclick = async () => {
+  if (!writable() || busy || pageMode !== "rename" || pages.length < 2) return;
   const target = active;
-  if (
-    target === DEFAULT_PAGE ||
-    !confirm(
-      "스케줄과 일정 " +
-        events.filter((e) => e.page_id === target).length +
-        "건을 삭제할까요? 되돌릴 수 없습니다.",
-    )
-  )
-    return;
-  perform(
-    async () => {
+  const index = pages.findIndex((page) => page.id === target);
+  if (index < 0) return;
+  const count = events.filter((e) => e.page_id === target).length;
+  if (!confirm(
+    `「${pages[index].name}」 스케줄을 삭제할까요?\n포함된 일정 ${count}건도 함께 삭제됩니다. 되돌릴 수 없습니다.`,
+  )) return;
+  const next = (pages[index + 1] ?? pages[index - 1]).id;
+  await perform(
+    () => {
       pages = pages.filter((p) => p.id !== target);
       events = events.filter((e) => e.page_id !== target);
-      active = DEFAULT_PAGE;
-      writeLocal(demo ? "ow2-demo-active" : "ow2-active", active);
+      active = next;
     },
     $("page-dialog"),
     "스케줄을 삭제했습니다.",
   );
+  if (active === next)
+    writeLocal(demo ? "ow2-demo-active" : "ow2-active", next);
 };
 
 function rgb(h) {
@@ -2258,7 +2258,7 @@ $("settings-btn").onclick = () => {
 };
 
 function openPage(mode) {
-  $("remove-page").hidden = active === DEFAULT_PAGE;
+  $("remove-page").hidden = mode !== "rename" || pages.length < 2;
   if (!writable() || !ready || legacy || busy) return;
   pageMode = mode;
   $("page-heading").textContent =
